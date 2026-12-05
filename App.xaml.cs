@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Windows;
 
 namespace WizFileUltra
@@ -8,40 +7,27 @@ namespace WizFileUltra
     {
         protected override void OnStartup(StartupEventArgs e)
         {
+            AppLogger.Clear();
+            AppSettings.ClearOldSessionData();
+
             AppDomain.CurrentDomain.UnhandledException += (s, args) =>
             {
-                LogAndShowError("AppDomain Exception", args.ExceptionObject as Exception);
+                LogAndShowError("Uygulama Hatası", args.ExceptionObject as Exception);
             };
 
             DispatcherUnhandledException += (s, args) =>
             {
-                LogAndShowError("Dispatcher Exception", args.Exception);
+                LogAndShowError("Beklenmeyen Hata", args.Exception);
                 args.Handled = true;
             };
 
             base.OnStartup(e);
         }
 
-        private void LogAndShowError(string type, Exception ex)
+        private void LogAndShowError(string title, Exception ex)
         {
-            AppLogger.Error($"Unhandled {type}", ex);
-            var sb = new System.Text.StringBuilder();
-            sb.AppendLine($"{type}: {ex?.Message}");
-            Exception inner = ex?.InnerException;
-            while (inner != null)
-            {
-                sb.AppendLine($"--> InnerException: {inner.Message}");
-                sb.AppendLine(inner.StackTrace);
-                inner = inner.InnerException;
-            }
-            sb.AppendLine("\nStack:\n" + ex?.StackTrace);
-            string msg = sb.ToString();
-            try
-            {
-                File.WriteAllText("error_log.txt", msg);
-            }
-            catch { }
-            MessageBox.Show(msg, "Uygulama Hatası (Debug Kaydedildi)", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppLogger.Error(title, ex);
+            MessageBox.Show(ex?.Message ?? title, title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

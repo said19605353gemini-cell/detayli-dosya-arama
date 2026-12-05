@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -16,577 +17,393 @@ namespace WizFileUltra
 {
     public partial class MainWindow : Window
     {
-        private SearchEngine _engine = new SearchEngine();
+        private readonly SearchEngine _engine = new SearchEngine();
         private List<FileRecord> _currentResults = new List<FileRecord>();
-        private ObservableCollection<string> _filterFolders = new ObservableCollection<string>();
-        private ObservableCollection<string> _filterFileNames = new ObservableCollection<string>();
-        private ObservableCollection<string> _filterWords = new ObservableCollection<string>();
-        private CancellationTokenSource _cts;
+        private CancellationTokenSource _scanCts;
+        private CancellationTokenSource _searchCts;
+        private CancellationTokenSource _metaCts;
 
-        private DispatcherTimer _debounceTimer;
-        private DispatcherTimer _autoRefreshTimer;
+        private readonly DispatcherTimer _debounceTimer;
         private SortColumn _currentSortCol = SortColumn.Name;
         private bool _sortAscending = true;
+        private bool _isScanning = false;
+        private bool _isClosing = false;
+        private bool _rightClickedOnRow = false;
+        private string _selectedFolderPath = "";
 
         public MainWindow()
         {
             InitializeComponent();
-            IcFolders.ItemsSource = _filterFolders;
-            IcWords.ItemsSource = _filterWords;
-            IcFileNames.ItemsSource = _filterFileNames;
+            _engine.Clear();
 
-            _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(130) };
+            _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _debounceTimer.Tick += (s, e) =>
             {
                 _debounceTimer.Stop();
-                PerformSearch();
+                TriggerSearchAsync();
             };
 
-            // Canlı otomatik güncelleme zamanlayıcısı
-            _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            _autoRefreshTimer.Tick += (s, e) =>
+            Loaded += async (s, e) =>
             {
-                PerformSearch();
-            };
+                // Her acilista temiz baslangic: eski arama/sonuclar temizlenir, sadece arayuz dili korunur
+                TxtSearch.Text = "";
+                TxtCustomExt.Text = "";
+                _selectedFolderPath = "";
 
-            Loaded += (s, e) =>
-            {
+                var settings = AppSettings.Load();
+                string lang = string.IsNullOrEmpty(settings.Language) ? "tr" : settings.Language;
+                SelectLanguageCombo(lang);
+                ApplyLanguage(lang, triggerSearch: false);
+
                 CmbLanguage.SelectionChanged += CmbLanguage_SelectionChanged;
-
                 PopulateDrives();
-                LoadUserSettings();
+                TxtSearch.Focus();
 
-                // Önceki taranmış dosyaları önbellekten (cache) anında yükle
-                bool hasCache = _engine.LoadFromCache();
-                if (hasCache && _engine.TotalFilesCount > 0)
-                {
-                    PerformSearch();
-                    TxtStatus.Text = $"{Loc.Get("Ready")} ({_engine.TotalFilesCount:N0} dosya yüklendi / files loaded).";
-                }
-                else
-                {
-                    TxtStatus.Text = Loc.CurrentLanguage == "en" 
-                        ? "Ready. Click '⚡ Rescan All' to start indexing." 
-                        : "Hazır. Aramak için '⚡ Tümünü Tekrar Tara' butonuna basarak taramayı başlatın.";
-                }
+                // Her acilista guncel canli verileri otomatik tara
+                await StartScanAsync();
             };
 
-            Closing += (s, e) => SaveUserSettings();
+            Closing += (s, e) =>
+            {
+                _isClosing = true;
+                _scanCts?.Cancel();
+                _searchCts?.Cancel();
+                _metaCts?.Cancel();
+                _engine.Clear();
+                AppSettings.ClearOldSessionData();
+                new AppSettings { Language = Loc.CurrentLanguage }.Save();
+            };
         }
 
-        private void LoadUserSettings()
+        private void SelectLanguageCombo(string lang)
         {
-            var s = AppSettings.Load();
-            TxtSearch.Text = s.SearchText ?? "";
-            TxtContentSearch.Text = s.ContentSearchText ?? "";
-            TxtCustomExt.Text = s.CustomExtensions ?? "";
-
-            string savedLang = s.Language ?? "tr";
             for (int i = 0; i < CmbLanguage.Items.Count; i++)
             {
-                if ((CmbLanguage.Items[i] as ComboBoxItem)?.Tag?.ToString() == savedLang)
+                if ((CmbLanguage.Items[i] as ComboBoxItem)?.Tag?.ToString() == lang)
                 {
                     CmbLanguage.SelectedIndex = i;
-                    break;
+                    return;
                 }
             }
-            ApplyLanguage(savedLang);
-
-            if (s.SavedFolders != null)
-            {
-                _filterFolders.Clear();
-                foreach (var f in s.SavedFolders) _filterFolders.Add(f);
-            }
-
-            if (s.SavedFileNames != null)
-            {
-                _filterFileNames.Clear();
-                foreach (var fn in s.SavedFileNames) _filterFileNames.Add(fn);
-            }
-            if (s.SavedWords != null)
-            {
-                _filterWords.Clear();
-                foreach (var w in s.SavedWords) _filterWords.Add(w);
-            }
-        }
-
-        private void SaveUserSettings()
-        {
-            var s = new AppSettings
-            {
-                SearchText = TxtSearch?.Text ?? "",
-                ContentSearchText = TxtContentSearch?.Text ?? "",
-                FolderNameSearch = "",
-                CustomExtensions = TxtCustomExt.Text,
-                Language = Loc.CurrentLanguage,
-                SavedFolders = _filterFolders.ToList(),
-                SavedFileNames = _filterFileNames.ToList(),
-                SavedWords = _filterWords.ToList(),
-                LastTotalIndexedCount = _engine.TotalFilesCount
-            };
-            s.Save();
         }
 
         private void PopulateDrives()
         {
             CmbDrives.Items.Clear();
-            CmbDrives.Items.Add("Tüm Sürücüler / All Drives");
-            var drives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed);
-            foreach (var d in drives)
+            CmbDrives.Items.Add(new ComboBoxItem { Content = Loc.Get("AllDrives"), Tag = "" });
+
+            foreach (var d in DriveInfo.GetDrives())
             {
-                CmbDrives.Items.Add($"{d.Name} ({d.DriveFormat})");
+                try
+                {
+                    if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable))
+                    {
+                        CmbDrives.Items.Add(new ComboBoxItem
+                        {
+                            Content = $"{d.Name} ({d.DriveFormat})",
+                            Tag = d.Name
+                        });
+                    }
+                }
+                catch { }
             }
+
             CmbDrives.SelectedIndex = 0;
-            CmbDrives.SelectionChanged += (s, e) => TriggerSearch();
+            CmbDrives.SelectionChanged += CmbDrives_SelectionChanged;
         }
 
-        private void TriggerSearch()
+        private async void CmbDrives_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            _debounceTimer.Stop();
-            _debounceTimer.Start();
-        }
+            if (CmbDrives.SelectedItem == null) return;
 
-        private void FilterInputChanged(object sender, TextChangedEventArgs e)
-        {
-            if (DgResults != null)
+            if (!string.IsNullOrEmpty(_selectedFolderPath))
             {
-                TriggerSearch();
+                // Ozel bir klasor taraniyorken surucuye donulurse tum surucuyu/bilgisayari taze tara
+                ClearSelectedFolderUiOnly();
+                await StartScanAsync();
+            }
+            else
+            {
+                TriggerSearchAsync();
             }
         }
 
         private void CmbLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbLanguage == null || CmbLanguage.SelectedItem == null) return;
+            if (CmbLanguage?.SelectedItem == null) return;
             string lang = (CmbLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString()?.ToLowerInvariant();
             if (string.IsNullOrEmpty(lang)) lang = "tr";
-            ApplyLanguage(lang);
+            ApplyLanguage(lang, triggerSearch: false);
+            UpdateDriveComboFirstItemText();
+            UpdateStatusBarCountOnly();
         }
 
-        private void ApplyLanguage(string lang)
+        private void UpdateDriveComboFirstItemText()
+        {
+            if (CmbDrives.Items.Count > 0 && CmbDrives.Items[0] is ComboBoxItem first)
+            {
+                first.Content = Loc.Get("AllDrives");
+            }
+        }
+
+        private void ApplyLanguage(string lang, bool triggerSearch)
         {
             Loc.CurrentLanguage = lang;
-            this.Title = Loc.Get("Title");
-            LblFileName.Text = Loc.Get("FileName");
-            BtnAddFileName.Content = Loc.Get("AddFileName");
-            LblContentSearch.Text = Loc.Get("ContentSearch");
-            BtnAddWord.Content = Loc.Get("AddWord");
-            BtnRescanAll.Content = Loc.Get("RescanAll");
-            LblTargetFolders.Text = Loc.Get("TargetFolders");
-            BtnBrowse.Content = Loc.Get("Browse");
-            BtnAddFolder.Content = Loc.Get("AddFolder");
-            LblDrive.Text = Loc.Get("Drive");
-            BtnScanSelectedFolders.Content = Loc.Get("ScanSelected");
+            FlowDirection = lang == "ar" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+            Title = Loc.Get("Title");
+            TxtSearchHint.Text = Loc.Get("SearchHint");
+            BtnClearSearch.ToolTip = Loc.Get("ClearSearch");
+            BtnScanToggle.Content = _isScanning ? Loc.Get("Stop") : Loc.Get("Rescan");
+
+            LblLocation.Text = Loc.Get("Location");
+            BtnChooseFolder.Content = Loc.Get("ChooseFolder");
+            BtnResetFolder.ToolTip = Loc.Get("ResetFolder");
             LblExtensions.Text = Loc.Get("Extensions");
+            TxtExtHint.Text = Loc.Get("ExtHint");
 
             ColName.Header = Loc.Get("ColName");
-            ColSnippet.Header = Loc.Get("ColSnippet");
             ColPath.Header = Loc.Get("ColPath");
             ColExt.Header = Loc.Get("ColExt");
             ColSize.Header = Loc.Get("ColSize");
             ColDate.Header = Loc.Get("ColDate");
 
-            TxtStatus.Text = Loc.Get("Ready");
-            TriggerSearch();
-        }
+            MenuOpen.Header = Loc.Get("MenuOpen");
+            MenuOpenFolder.Header = Loc.Get("MenuOpenFolder");
+            MenuCopyPath.Header = Loc.Get("MenuCopyPath");
+            MenuCopyDir.Header = Loc.Get("MenuCopyDir");
 
-        private void BtnManualRefresh_Click(object sender, RoutedEventArgs e) => PerformSearch();
-
-        private void TxtSearch_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter)
+            if (!_isScanning)
             {
-                AddCurrentFileNameFilter();
-                e.Handled = true;
+                TxtStatus.Text = Loc.Get("Ready");
+            }
+
+            if (triggerSearch)
+            {
+                TriggerSearchAsync();
             }
         }
 
-        private void BtnAddFileName_Click(object sender, RoutedEventArgs e)
+        private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
         {
-            AddCurrentFileNameFilter();
+            if (DgResults == null) return;
+            _debounceTimer.Stop();
+            _debounceTimer.Start();
         }
 
-        private void AddCurrentFileNameFilter()
+        private void BtnClearSearch_Click(object sender, RoutedEventArgs e)
         {
-            string fn = TxtSearch.Text.Trim();
-            if (!string.IsNullOrEmpty(fn))
-            {
-                if (!_filterFileNames.Contains(fn, StringComparer.OrdinalIgnoreCase))
-                {
-                    _filterFileNames.Add(fn);
-                    TxtSearch.Clear();
-                    TriggerSearch();
-                }
-            }
-        }
-
-        private void BtnRemoveFileName_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is string fn)
-            {
-                _filterFileNames.Remove(fn);
-                TriggerSearch();
-            }
-        }
-
-        private void BtnClearFileNames_Click(object sender, RoutedEventArgs e)
-        {
-            AppLogger.Log("BtnClearFileNames_Click: Clearing all filename filters.");
-            _filterFileNames.Clear();
             TxtSearch.Clear();
-            TriggerSearch();
+            TxtSearch.Focus();
         }
 
-        private void TxtContentSearch_KeyDown(object sender, KeyEventArgs e)
+        private async void BtnScanToggle_Click(object sender, RoutedEventArgs e)
         {
-            if (e.Key == Key.Enter)
+            if (_isScanning)
             {
-                AddCurrentWordFilter();
-                e.Handled = true;
-            }
-        }
-
-        private void BtnAddWord_Click(object sender, RoutedEventArgs e)
-        {
-            AddCurrentWordFilter();
-        }
-
-        private void AddCurrentWordFilter()
-        {
-            string word = TxtContentSearch.Text.Trim();
-            if (!string.IsNullOrEmpty(word))
-            {
-                if (!_filterWords.Contains(word, StringComparer.OrdinalIgnoreCase))
-                {
-                    _filterWords.Add(word);
-                    TxtContentSearch.Clear();
-                    TriggerSearch();
-                }
-            }
-        }
-
-        private void BtnRemoveWord_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is string word)
-            {
-                _filterWords.Remove(word);
-                TriggerSearch();
-            }
-        }
-
-        private void BtnClearWords_Click(object sender, RoutedEventArgs e)
-        {
-            AppLogger.Log("BtnClearWords_Click: Clearing all search words.");
-            _filterWords.Clear();
-            TxtContentSearch.Clear();
-            TriggerSearch();
-        }
-
-        private void BtnViewLog_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                string logPath = AppLogger.GetLogPath();
-                AppLogger.Log($"BtnViewLog_Click: Opening log file at {logPath}");
-                if (!File.Exists(logPath))
-                {
-                    File.WriteAllText(logPath, $"[INFO] Debug Log başlatıldı: {DateTime.Now}\n");
-                }
-                Process.Start("notepad.exe", $"\"{logPath}\"");
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("BtnViewLog_Click failed", ex);
-                MessageBox.Show("Debug log dosyası açılamadı: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private void BtnBrowse_Click(object sender, RoutedEventArgs e)
-        {
-            using (var fbd = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                fbd.Description = "Filtrelenecek veya taranacak klasörü seçin:";
-                if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    TxtFolderInput.Text = fbd.SelectedPath;
-                }
-            }
-        }
-
-        private void BtnAddFolder_Click(object sender, RoutedEventArgs e)
-        {
-            string folder = TxtFolderInput.Text.Trim();
-            if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
-            {
-                if (!_filterFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
-                {
-                    _filterFolders.Add(folder);
-                    TxtFolderInput.Clear();
-                    TriggerSearch();
-                }
+                _scanCts?.Cancel();
+                TxtStatus.Text = Loc.Get("Stopping");
             }
             else
             {
-                MessageBox.Show("Lütfen geçerli ve var olan bir klasör yolu seçin.", "Uyarı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                await StartScanAsync();
             }
         }
 
-        private void BtnRemoveFolder_Click(object sender, RoutedEventArgs e)
+        private async void BtnChooseFolder_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button btn && btn.Tag is string folder)
+            using (var fbd = new System.Windows.Forms.FolderBrowserDialog())
             {
-                _filterFolders.Remove(folder);
-                TriggerSearch();
-            }
-        }
-
-        private async void BtnRescanAll_Click(object sender, RoutedEventArgs e)
-        {
-            await StartFullScan();
-        }
-
-        private void BtnStopScan_Click(object sender, RoutedEventArgs e)
-        {
-            AppLogger.Log("BtnStopScan_Click: User requested cancellation of scanning.");
-            _cts?.Cancel();
-            TxtStatus.Text = "Tarama durduruluyor, taranan veriler işleniyor...";
-        }
-
-        private async void BtnScanSelectedFolders_Click(object sender, RoutedEventArgs e)
-        {
-            await ScanSelectedFoldersInternal(false);
-        }
-
-        private async void BtnDirectTargetSearch_Click(object sender, RoutedEventArgs e)
-        {
-            await ScanSelectedFoldersInternal(true);
-        }
-
-        private async Task ScanSelectedFoldersInternal(bool autoTriggerSearch)
-        {
-            var folders = _filterFolders.ToList();
-            if (folders.Count == 0 && !string.IsNullOrWhiteSpace(TxtFolderInput.Text))
-            {
-                string f = TxtFolderInput.Text.Trim();
-                if (Directory.Exists(f))
+                if (!string.IsNullOrEmpty(_selectedFolderPath) && Directory.Exists(_selectedFolderPath))
                 {
-                    folders.Add(f);
-                    if (!_filterFolders.Contains(f, StringComparer.OrdinalIgnoreCase))
-                    {
-                        _filterFolders.Add(f);
-                    }
-                }
-            }
-
-            if (folders.Count == 0)
-            {
-                MessageBox.Show("Lütfen önce bir hedef dizin seçin veya [+] ile ekleyin.", "Dizin Yok", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            SetScanUIState(true);
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-
-            var statusProg = new Progress<string>(s => TxtStatus.Text = s);
-            var countProg = new Progress<int>(c => TxtCount.Text = $"{c:N0} dosya okundu");
-
-            var sw = Stopwatch.StartNew();
-            try
-            {
-                await _engine.IndexDirectoriesAsync(folders, statusProg, countProg, _cts.Token);
-                sw.Stop();
-                TxtStatus.Text = $"Seçili dizin(ler) tarandı: {_engine.TotalFilesCount:N0} dosya ({sw.ElapsedMilliseconds} ms).";
-                PerformSearch();
-            }
-            catch (OperationCanceledException)
-            {
-                TxtStatus.Text = "Tarama durduruldu.";
-            }
-            catch (Exception ex)
-            {
-                TxtStatus.Text = "Hata: " + ex.Message;
-            }
-            finally
-            {
-                SetScanUIState(false);
-            }
-        }
-
-        private async Task StartFullScan()
-        {
-            SetScanUIState(true);
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-
-            var statusProg = new Progress<string>(s => TxtStatus.Text = s);
-            var countProg = new Progress<int>(c => TxtCount.Text = $"{c:N0} dosya okundu");
-
-            var sw = Stopwatch.StartNew();
-            try
-            {
-                var drives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed).ToList();
-                if (CmbDrives.SelectedIndex > 0)
-                {
-                    string selectedLetter = CmbDrives.SelectedItem.ToString().Substring(0, 3);
-                    drives = drives.Where(d => d.Name.StartsWith(selectedLetter, StringComparison.OrdinalIgnoreCase)).ToList();
+                    fbd.SelectedPath = _selectedFolderPath;
                 }
 
-                await _engine.IndexDrivesAsync(drives, statusProg, countProg, _cts.Token);
-                sw.Stop();
-                TxtStatus.Text = $"İndeksleme tamamlandı: {_engine.TotalFilesCount:N0} dosya ({sw.ElapsedMilliseconds} ms).";
-                PerformSearch();
-            }
-            catch (OperationCanceledException)
-            {
-                TxtStatus.Text = "İndeksleme iptal edildi.";
-            }
-            catch (Exception ex)
-            {
-                TxtStatus.Text = "Hata: " + ex.Message;
-            }
-            finally
-            {
-                SetScanUIState(false);
+                if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
+                {
+                    _selectedFolderPath = fbd.SelectedPath;
+                    TxtSelectedFolder.Text = _selectedFolderPath;
+                    BorderSelectedFolder.Visibility = Visibility.Visible;
+                    await StartScanAsync();
+                }
             }
         }
 
-        private void SetScanUIState(bool scanning)
+        private async void BtnResetFolder_Click(object sender, RoutedEventArgs e)
         {
-            BtnRescanAll.IsEnabled = !scanning;
-            BtnScanSelectedFolders.IsEnabled = !scanning;
-            if (BtnDirectTargetSearch != null) BtnDirectTargetSearch.IsEnabled = !scanning;
-            if (BtnDirectSearch != null) BtnDirectSearch.IsEnabled = !scanning;
-            if (BtnIndexAllDrives != null) BtnIndexAllDrives.IsEnabled = !scanning;
-            if (BtnStopScan != null) BtnStopScan.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
+            ClearSelectedFolderUiOnly();
+            await StartScanAsync();
+        }
+
+        private void ClearSelectedFolderUiOnly()
+        {
+            _selectedFolderPath = "";
+            TxtSelectedFolder.Text = "";
+            BorderSelectedFolder.Visibility = Visibility.Collapsed;
+        }
+
+        private void SetScanState(bool scanning)
+        {
+            _isScanning = scanning;
+            BtnScanToggle.Content = scanning ? Loc.Get("Stop") : Loc.Get("Rescan");
+            BtnScanToggle.Style = (Style)FindResource(scanning ? "DangerBtn" : "PrimaryBtn");
+            BtnChooseFolder.IsEnabled = !scanning;
+            CmbDrives.IsEnabled = !scanning;
             PbStatus.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void PerformSearch()
+        private async Task StartScanAsync()
         {
+            _scanCts?.Cancel();
+            _scanCts = new CancellationTokenSource();
+            CancellationToken ct = _scanCts.Token;
+
+            SetScanState(true);
+            _currentResults = new List<FileRecord>();
+            DgResults.ItemsSource = null;
+
+            var statusProg = new Progress<string>(s =>
+            {
+                if (!_isClosing) TxtStatus.Text = s;
+            });
+
+            var countProg = new Progress<int>(c =>
+            {
+                if (!_isClosing) TxtCount.Text = $"{c:N0} {Loc.Get("FilesCount")}";
+            });
+
+            Action onPartialAvailable = () =>
+            {
+                if (_isClosing) return;
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (_isClosing) return;
+                    bool hasActiveFilter = !string.IsNullOrWhiteSpace(TxtSearch.Text) || !string.IsNullOrWhiteSpace(TxtCustomExt.Text);
+                    if (hasActiveFilter || _currentResults.Count < 1000)
+                    {
+                        TriggerSearchAsync();
+                    }
+                }));
+            };
+
+            try
+            {
+                if (!string.IsNullOrEmpty(_selectedFolderPath) && Directory.Exists(_selectedFolderPath))
+                {
+                    await _engine.IndexFolderAsync(_selectedFolderPath, statusProg, countProg, onPartialAvailable, ct);
+                }
+                else
+                {
+                    var drives = GetDrivesToScan();
+                    await _engine.IndexDrivesAsync(drives, statusProg, countProg, onPartialAvailable, ct);
+                }
+
+                if (!_isClosing)
+                {
+                    string prefix = ct.IsCancellationRequested ? Loc.Get("ScanStopped") : Loc.Get("Ready");
+                    TxtStatus.Text = $"{prefix} — {_engine.TotalFilesCount:N0} {Loc.Get("FilesCount")}";
+                    TriggerSearchAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("StartScanAsync failed", ex);
+                if (!_isClosing) TxtStatus.Text = ex.Message;
+            }
+            finally
+            {
+                if (!_isClosing) SetScanState(false);
+            }
+        }
+
+        private List<DriveInfo> GetDrivesToScan()
+        {
+            var drives = new List<DriveInfo>();
+            string selectedDriveTag = (CmbDrives.SelectedItem as ComboBoxItem)?.Tag as string;
+
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!d.IsReady) continue;
+                    if (d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) continue;
+                    if (!string.IsNullOrEmpty(selectedDriveTag) &&
+                        !string.Equals(d.Name, selectedDriveTag, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    drives.Add(d);
+                }
+                catch { }
+            }
+
+            return drives;
+        }
+
+        private async void TriggerSearchAsync()
+        {
+            if (_isClosing) return;
+
+            _searchCts?.Cancel();
+            _searchCts = new CancellationTokenSource();
+            CancellationToken ct = _searchCts.Token;
+
+            _metaCts?.Cancel();
+            _metaCts = new CancellationTokenSource();
+            CancellationToken metaCt = _metaCts.Token;
+
             var options = BuildSearchOptions();
-            var sw = Stopwatch.StartNew();
-            var matches = _engine.Search(options, _currentSortCol, _sortAscending, 10000);
-            sw.Stop();
+            try
+            {
+                var matches = await _engine.SearchAsync(options, _currentSortCol, _sortAscending, 10000, ct);
+                if (ct.IsCancellationRequested || _isClosing) return;
 
-            _currentResults = matches;
-            DgResults.ItemsSource = _currentResults;
+                _currentResults = matches;
+                DgResults.ItemsSource = _currentResults;
+                UpdateStatusBarCountOnly();
 
-            string sortInfo = $"{_currentSortCol} ({(_sortAscending ? "▲" : "▼")})";
-            TxtCount.Text = $"{Loc.Get("Matched")}: {_currentResults.Count:N0} / {_engine.TotalFilesCount:N0} | {Loc.Get("Sorting")}: {sortInfo} ({sw.ElapsedMilliseconds} ms)";
+                // MFT uzerinden okunan ve boyutu henuz bilinmeyen gorunur sonuclar icin gercek boyut/tarih yukle
+                SearchEngine.EnrichVisibleMetadataAsync(matches, metaCt, action =>
+                {
+                    if (!_isClosing && !metaCt.IsCancellationRequested)
+                    {
+                        Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
+                    }
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                AppLogger.Error("TriggerSearchAsync failed", ex);
+            }
+        }
+
+        private void UpdateStatusBarCountOnly()
+        {
+            TxtCount.Text = $"{Loc.Get("ShowingCount")}: {_currentResults.Count:N0} / {Loc.Get("TotalFiles")}: {_engine.TotalFilesCount:N0}";
         }
 
         private SearchFilterOptions BuildSearchOptions()
         {
-            string folderInput = TxtFolderInput?.Text?.Trim() ?? "";
-            var targetFolders = _filterFolders.ToList();
-            if (targetFolders.Count == 0 && !string.IsNullOrWhiteSpace(folderInput) && Directory.Exists(folderInput))
-            {
-                targetFolders.Add(folderInput);
-            }
-
-            var opt = new SearchFilterOptions
+            string selectedDriveTag = (CmbDrives.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+            return new SearchFilterOptions
             {
                 Query = TxtSearch?.Text?.Trim() ?? "",
-                ContentQuery = TxtContentSearch?.Text?.Trim() ?? "",
-                TargetWords = _filterWords.ToList(),
-                TargetFileNames = _filterFileNames.ToList(),
-                FolderNameQuery = "",
-                TargetFolders = targetFolders,
-                CustomExtensions = TxtCustomExt?.Text?.Trim() ?? "",
-                FilesOnly = false,
-                FoldersOnly = false,
-                RequireFilter = false
+                TargetDrive = string.IsNullOrEmpty(_selectedFolderPath) ? selectedDriveTag : "",
+                TargetFolder = _selectedFolderPath,
+                CustomExtensions = TxtCustomExt?.Text?.Trim() ?? ""
             };
-
-            return opt;
-        }
-
-        private void DgResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (DgResults.SelectedItem is FileRecord file)
-            {
-                TxtSelectedFileInfo.Text = $"{file.Name} ({file.FormattedSize})";
-                if (file.MatchedLines != null && file.MatchedLines.Count > 0)
-                {
-                    LbLineMatches.ItemsSource = file.MatchedLines;
-                }
-                else
-                {
-                    // Eğer önceden taranmadıysa ve metin dosyasıysa canlı eşleşmeleri yükle
-                    var list = LoadLinesForFile(file);
-                    LbLineMatches.ItemsSource = list;
-                }
-            }
-            else
-            {
-                TxtSelectedFileInfo.Text = "Dosyaya tıklayarak satırları inceleyin.";
-                LbLineMatches.ItemsSource = null;
-            }
-        }
-
-        private List<LineMatch> LoadLinesForFile(FileRecord file)
-        {
-            var result = new List<LineMatch>();
-            if (file == null || file.IsDirectory || !File.Exists(file.FullPath)) return result;
-
-            var words = new List<string>();
-            string directWord = TxtContentSearch?.Text?.Trim();
-            if (!string.IsNullOrEmpty(directWord)) words.Add(directWord);
-            if (_filterWords != null)
-            {
-                foreach (var w in _filterWords)
-                {
-                    if (!string.IsNullOrEmpty(w) && !words.Contains(w, StringComparer.OrdinalIgnoreCase))
-                        words.Add(w);
-                }
-            }
-
-            if (words.Count == 0) return result;
-
-            try
-            {
-                using (var fs = new FileStream(file.FullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024))
-                using (var sr = new StreamReader(fs, System.Text.Encoding.Default, true))
-                {
-                    string line;
-                    int lineNum = 1;
-                    while ((line = sr.ReadLine()) != null)
-                    {
-                        for (int w = 0; w < words.Count; w++)
-                        {
-                            if (line.IndexOf(words[w], StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                string trimmed = line.Trim();
-                                if (trimmed.Length > 200) trimmed = trimmed.Substring(0, 197) + "...";
-                                result.Add(new LineMatch
-                                {
-                                    LineNumber = lineNum,
-                                    LineText = trimmed,
-                                    MatchedWord = words[w],
-                                    IsHighlighted = true
-                                });
-                                break;
-                            }
-                        }
-                        lineNum++;
-                        if (result.Count >= 100 || lineNum > 100000) break;
-                    }
-                }
-            }
-            catch { }
-            return result;
         }
 
         private void DgResults_Sorting(object sender, DataGridSortingEventArgs e)
         {
             e.Handled = true;
-            string header = e.Column.Header?.ToString();
 
             SortColumn clickedCol = SortColumn.Name;
-            if (header != null && (header.Contains("Klasör") || header.Contains("Folder") || header.Contains("Location"))) clickedCol = SortColumn.Path;
-            else if (header != null && (header.Contains("Uzantı") || header.Contains("Extension"))) clickedCol = SortColumn.Extension;
-            else if (header != null && (header.Contains("Boyut") || header.Contains("Size"))) clickedCol = SortColumn.Size;
-            else if (header != null && (header.Contains("Tarih") || header.Contains("Date"))) clickedCol = SortColumn.Date;
+            if (e.Column == ColPath) clickedCol = SortColumn.Path;
+            else if (e.Column == ColExt) clickedCol = SortColumn.Extension;
+            else if (e.Column == ColSize) clickedCol = SortColumn.Size;
+            else if (e.Column == ColDate) clickedCol = SortColumn.Date;
 
             if (_currentSortCol == clickedCol)
             {
@@ -598,48 +415,94 @@ namespace WizFileUltra
                 _sortAscending = true;
             }
 
-            e.Column.SortDirection = _sortAscending ? System.ComponentModel.ListSortDirection.Ascending : System.ComponentModel.ListSortDirection.Descending;
-            PerformSearch();
+            e.Column.SortDirection = _sortAscending ? ListSortDirection.Ascending : ListSortDirection.Descending;
+            TriggerSearchAsync();
+        }
+
+        private static T FindVisualParent<T>(DependencyObject dep) where T : DependencyObject
+        {
+            while (dep != null)
+            {
+                if (dep is T match) return match;
+                dep = VisualTreeHelper.GetParent(dep);
+            }
+            return null;
+        }
+
+        private void DgResults_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var row = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
+            _rightClickedOnRow = row != null;
+            if (row != null)
+            {
+                row.IsSelected = true;
+                DgResults.SelectedItem = row.Item;
+            }
+        }
+
+        private void DgResults_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            if (!_rightClickedOnRow || !(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (!File.Exists(item.FullPath))
+            {
+                // Dosya artik yoksa basit menu acilsin
+                return;
+            }
+
+            var interop = new WindowInteropHelper(this);
+            var mousePos = System.Windows.Forms.Cursor.Position;
+            if (ShellContextMenuHelper.ShowShellContextMenu(item.FullPath, mousePos.X, mousePos.Y, interop.Handle))
+            {
+                e.Handled = true;
+            }
         }
 
         private void OpenSelectedFile()
         {
-            if (DgResults.SelectedItem is FileRecord item)
+            if (!(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
+                return;
+
+            try
             {
-                try
+                if (File.Exists(item.FullPath))
                 {
-                    if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))
-                    {
-                        Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
-                    }
+                    Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
                 }
-                catch (Exception ex)
+                else
                 {
-                    MessageBox.Show("Açılamadı: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show($"{Loc.Get("FileMissing")}\n{item.FullPath}", Loc.Get("Title"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, Loc.Get("Title"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
         private void OpenSelectedFolder()
         {
-            if (DgResults.SelectedItem is FileRecord item)
+            if (!(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
+                return;
+
+            try
             {
-                try
+                if (File.Exists(item.FullPath))
                 {
-                    string path = item.FullPath;
-                    if (File.Exists(path))
-                    {
-                        Process.Start("explorer.exe", $"/select,\"{path}\"");
-                    }
-                    else if (Directory.Exists(path))
-                    {
-                        Process.Start("explorer.exe", $"\"{path}\"");
-                    }
+                    Process.Start("explorer.exe", $"/select,\"{item.FullPath}\"");
                 }
-                catch (Exception ex)
+                else if (Directory.Exists(item.DirectoryPath))
                 {
-                    MessageBox.Show("Klasör açılamadı: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Process.Start("explorer.exe", $"\"{item.DirectoryPath}\"");
                 }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, Loc.Get("Title"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -659,53 +522,19 @@ namespace WizFileUltra
             }
         }
 
-        private void DgResults_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        private void DgResults_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            // Sağ tıklandığında imlecin altındaki satırı otomatik seç
-            DependencyObject dep = (DependencyObject)e.OriginalSource;
-            while (dep != null && !(dep is DataGridRow))
-            {
-                dep = VisualTreeHelper.GetParent(dep);
-            }
-
-            if (dep is DataGridRow row)
-            {
-                row.IsSelected = true;
-                DgResults.SelectedItem = row.Item;
-            }
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject) == null) return;
+            OpenSelectedFile();
         }
 
-        private void DgResults_ContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            // Standart WPF ContextMenu yerine doğrudan yerel Windows Shell Bağlam Menüsünü aç
-            e.Handled = true;
-            ShowNativeWindowsMenu();
-        }
-
-        private void ShowNativeWindowsMenu()
-        {
-            if (DgResults.SelectedItem is FileRecord item && !string.IsNullOrEmpty(item.FullPath))
-            {
-                try
-                {
-                    var interop = new System.Windows.Interop.WindowInteropHelper(this);
-                    var mousePos = System.Windows.Forms.Cursor.Position;
-                    ShellContextMenuHelper.ShowShellContextMenu(item.FullPath, mousePos, interop.Handle);
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Error("ShowNativeWindowsMenu failed", ex);
-                }
-            }
-        }
-
-        private void DgResults_MouseDoubleClick(object sender, MouseButtonEventArgs e) => OpenSelectedFile();
         private void MenuOpen_Click(object sender, RoutedEventArgs e) => OpenSelectedFile();
         private void MenuOpenFolder_Click(object sender, RoutedEventArgs e) => OpenSelectedFolder();
         private void MenuCopyPath_Click(object sender, RoutedEventArgs e) => CopySelectedPath();
         private void MenuCopyDir_Click(object sender, RoutedEventArgs e) => CopySelectedDirectory();
 
-        private void DgResults_KeyDown(object sender, KeyEventArgs e)
+        private async void DgResults_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
             {
@@ -717,6 +546,40 @@ namespace WizFileUltra
                 CopySelectedPath();
                 e.Handled = true;
             }
+            else if (e.Key == Key.F5)
+            {
+                if (!_isScanning) await StartScanAsync();
+                e.Handled = true;
+            }
+        }
+
+        protected override async void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+            {
+                TxtSearch.Focus();
+                TxtSearch.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F5 && !_isScanning)
+            {
+                e.Handled = true;
+                await StartScanAsync();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (_isScanning)
+                {
+                    _scanCts?.Cancel();
+                    e.Handled = true;
+                }
+                else if (!string.IsNullOrEmpty(TxtSearch.Text))
+                {
+                    TxtSearch.Clear();
+                    e.Handled = true;
+                }
+            }
+            base.OnPreviewKeyDown(e);
         }
     }
 }

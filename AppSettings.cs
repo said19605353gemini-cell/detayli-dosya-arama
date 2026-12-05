@@ -1,38 +1,33 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
-using System.Text;
 
 namespace WizFileUltra
 {
     [DataContract]
     public class AppSettings
     {
-        [DataMember] public string SearchText { get; set; } = "";
-        [DataMember] public string ContentSearchText { get; set; } = "";
-        [DataMember] public string FolderNameSearch { get; set; } = "";
-        [DataMember] public string CustomExtensions { get; set; } = "";
-        [DataMember] public int CategoryIndex { get; set; } = 1;
-        [DataMember] public int SizeIndex { get; set; } = 0;
-        [DataMember] public int DateIndex { get; set; } = 0;
-        [DataMember] public int TypeFilter { get; set; } = 0;
-        [DataMember] public bool LastMinutesChecked { get; set; } = false;
-        [DataMember] public string LastMinutesText { get; set; } = "10";
-        [DataMember] public bool AutoRefreshChecked { get; set; } = false;
-        [DataMember] public string AutoRefreshIntervalText { get; set; } = "5";
-        [DataMember] public bool RequireFilterChecked { get; set; } = false;
         [DataMember] public string Language { get; set; } = "tr";
-        [DataMember] public List<string> SavedFolders { get; set; } = new List<string>();
-        [DataMember] public List<string> SavedFileNames { get; set; } = new List<string>();
-        [DataMember] public List<string> SavedWords { get; set; } = new List<string>();
-        [DataMember] public int LastTotalIndexedCount { get; set; } = 0;
 
-        private static readonly string SettingsFile = Path.Combine(
+        private static readonly string AppDataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "WizFileUltra",
-            "settings.json");
+            "WizFileUltra");
+
+        private static readonly string SettingsFile = Path.Combine(AppDataDir, "settings.json");
+
+        public static void ClearOldSessionData()
+        {
+            try
+            {
+                string cacheFile = Path.Combine(AppDataDir, "file_cache.dat");
+                if (File.Exists(cacheFile)) File.Delete(cacheFile);
+
+                string oldLog = Path.Combine(AppDataDir, "debug_log.txt");
+                if (File.Exists(oldLog)) File.Delete(oldLog);
+            }
+            catch { }
+        }
 
         public static AppSettings Load()
         {
@@ -56,10 +51,9 @@ namespace WizFileUltra
         {
             try
             {
-                string dir = Path.GetDirectoryName(SettingsFile);
-                if (!Directory.Exists(dir))
+                if (!Directory.Exists(AppDataDir))
                 {
-                    Directory.CreateDirectory(dir);
+                    Directory.CreateDirectory(AppDataDir);
                 }
                 using (var fs = File.Create(SettingsFile))
                 {

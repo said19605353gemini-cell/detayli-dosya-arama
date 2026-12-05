@@ -44,21 +44,19 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         tag_name: v1.0.0
-        name: "WizFile Ultra v1.0.0 - (Türkçe / English Multi-Lang Release)"
+        name: "WizFile Ultra v1.0.0 - Hızlı & Sade Dosya Arama"
         body: |
           🚀 **WizFile Ultra v1.0.0 Yayınlandı!**
           
-          WizFile ve Everything mantığında, NTFS MFT tabanlı ultra hızlı dosya ve klasör arama aracı.
+          Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya arama aracı.
           
-          ### 🌟 Özellikler:
-          - ⏱ **Son X Dakikada Değişenler**: 10 dk, 30 dk, 60 dk gibi sürelerle filtreleme.
-          - 🔄 **Canlı Sürekli Otomatik Yenileme**: Arka planda anlık dosya takibi.
-          - 🗂️ **Hazır Kategoriler**: Kod/Yazı, Resim, Video, Belge, Arşiv, Müzik.
-          - 🌐 **Çoklu Dil (Multi-Language)**: Tek tıkla Türkçe (TR) ve İngilizce (EN) geçişi.
-          - 📄 **Varsayılan Yazı & Kod Formatları**: `.txt .cpp .h .cs .py .js .ts .html .json .xml .md .log`
-          - 📁 **Detaylı Klasör Adı Araması**: Dosya adından bağımsız klasör yolu arama.
-          - ➕ **Çoklu Klasör Filtreleme (+ Rozetler)**: Birden çok klasör ekleyip çıkarma.
-          - ⚡ **Tüm Dosyaları Baştan Tara**: NTFS MFT / USN Journal okuyucusu.
+          ### 🌟 Öne Çıkan Özellikler:
+          - 🔍 **Sade Dosya Arama**: Yazdığınız anda dosyaları adı, joker karakter (`*.pdf`) veya yoluyla milisaniyeler içinde bulur.
+          - 🧹 **Her Açılışta Taze Veri**: Eski önbellek/eski veriler açılışta otomatik temizlenir ve güncel dosyalar taranır.
+          - 🚫 **Uzantı Kısıtlaması Yok**: Varsayılan olarak bilgisayardaki tüm dosya türlerini arar.
+          - 📍 **Kolay Konum Seçimi**: Tüm bilgisayar, belirli bir sürücü (`C:\`, `D:\`) veya seçilen klasörde anlık arama.
+          - 🪟 **Yerel Windows Sağ Tık Menüsü**: Dosyaya sağ tıklayınca doğrudan Windows menüsü (Birlikte Aç, Özellikler, Klasörü Aç vb.) açılır.
+          - 🌐 **9 Uluslararası Dil Desteği**: TR, EN, DE, FR, ES, RU, ZH, JA, AR.
           
           ### 📥 İndir:
           - Doğrudan **`WizFileUltra.exe`** veya **`WizFileUltra-v1.0.0.zip`** dosyasını aşağıdaki Assets bölümünden indirebilirsiniz.
