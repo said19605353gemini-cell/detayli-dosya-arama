@@ -7,9 +7,6 @@ namespace WizFileUltra
     {
         protected override void OnStartup(StartupEventArgs e)
         {
-            AppLogger.Clear();
-            AppSettings.ClearOldSessionData();
-
             AppDomain.CurrentDomain.UnhandledException += (s, args) =>
             {
                 LogAndShowError("Uygulama Hatası", args.ExceptionObject as Exception);

@@ -29,6 +29,12 @@ namespace WizFileUltra
     {
         private List<FileRecord> _allFiles = new List<FileRecord>();
         private readonly object _lock = new object();
+        private const int CacheMagicHeader = 0x57465532; // "WFU2"
+
+        private static readonly string CacheFilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "WizFileUltra",
+            "file_cache.dat");
 
         public int TotalFilesCount
         {
@@ -43,6 +49,94 @@ namespace WizFileUltra
             lock (_lock)
             {
                 _allFiles.Clear();
+            }
+        }
+
+        public Task<bool> LoadFromCacheAsync()
+        {
+            return Task.Run(() => LoadFromCache());
+        }
+
+        public bool LoadFromCache()
+        {
+            try
+            {
+                if (!File.Exists(CacheFilePath)) return false;
+
+                using (var fs = new FileStream(CacheFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024))
+                using (var br = new BinaryReader(fs))
+                {
+                    if (fs.Length < 8) return false;
+                    int magic = br.ReadInt32();
+                    if (magic != CacheMagicHeader) return false;
+
+                    int count = br.ReadInt32();
+                    if (count < 0 || count > 20_000_000) return false;
+
+                    var list = new List<FileRecord>(count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var rec = new FileRecord
+                        {
+                            Name = br.ReadString(),
+                            FullPath = br.ReadString(),
+                            IsDirectory = br.ReadBoolean(),
+                            Size = br.ReadInt64(),
+                            ModifiedDate = DateTime.FromBinary(br.ReadInt64())
+                        };
+                        list.Add(rec);
+                    }
+
+                    lock (_lock)
+                    {
+                        _allFiles = list;
+                    }
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("LoadFromCache failed", ex);
+                return false;
+            }
+        }
+
+        public void SaveToCache()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(CacheFilePath);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                List<FileRecord> snapshot;
+                lock (_lock)
+                {
+                    snapshot = new List<FileRecord>(_allFiles);
+                }
+
+                string tempPath = CacheFilePath + ".tmp";
+                using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024))
+                using (var bw = new BinaryWriter(fs))
+                {
+                    bw.Write(CacheMagicHeader);
+                    bw.Write(snapshot.Count);
+                    for (int i = 0; i < snapshot.Count; i++)
+                    {
+                        var rec = snapshot[i];
+                        bw.Write(rec.Name ?? "");
+                        bw.Write(rec.FullPath ?? "");
+                        bw.Write(rec.IsDirectory);
+                        bw.Write(rec.Size);
+                        bw.Write(rec.ModifiedDate.ToBinary());
+                    }
+                }
+
+                if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
+                File.Move(tempPath, CacheFilePath);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("SaveToCache failed", ex);
             }
         }
 
@@ -104,6 +198,11 @@ namespace WizFileUltra
                 }
             }
             catch (OperationCanceledException) { }
+
+            if (TotalFilesCount > 0)
+            {
+                await Task.Run(() => SaveToCache());
+            }
         }
 
         public async Task IndexFolderAsync(
@@ -141,6 +240,11 @@ namespace WizFileUltra
                         }
                     });
             }, CancellationToken.None);
+
+            if (TotalFilesCount > 0)
+            {
+                await Task.Run(() => SaveToCache());
+            }
 
             countProgress?.Report(TotalFilesCount);
             onPartialAvailable?.Invoke();

@@ -9,25 +9,16 @@ namespace WizFileUltra
     public class AppSettings
     {
         [DataMember] public string Language { get; set; } = "tr";
+        [DataMember] public string SearchText { get; set; } = "";
+        [DataMember] public string CustomExtensions { get; set; } = "";
+        [DataMember] public string SelectedDrive { get; set; } = "";
+        [DataMember] public string SelectedFolder { get; set; } = "";
 
         private static readonly string AppDataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "WizFileUltra");
 
         private static readonly string SettingsFile = Path.Combine(AppDataDir, "settings.json");
-
-        public static void ClearOldSessionData()
-        {
-            try
-            {
-                string cacheFile = Path.Combine(AppDataDir, "file_cache.dat");
-                if (File.Exists(cacheFile)) File.Delete(cacheFile);
-
-                string oldLog = Path.Combine(AppDataDir, "debug_log.txt");
-                if (File.Exists(oldLog)) File.Delete(oldLog);
-            }
-            catch { }
-        }
 
         public static AppSettings Load()
         {

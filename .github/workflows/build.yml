@@ -52,10 +52,10 @@ jobs:
           
           ### 🌟 Öne Çıkan Özellikler:
           - 🔍 **Sade Dosya Arama**: Yazdığınız anda dosyaları adı, joker karakter (`*.pdf`) veya yoluyla milisaniyeler içinde bulur.
-          - 🧹 **Her Açılışta Taze Veri**: Eski önbellek/eski veriler açılışta otomatik temizlenir ve güncel dosyalar taranır.
+          - 💾 **Son Tarama ve Ayarlar Kalıcıdır**: Siz **`🔄 Yeniden Tara`** demedikçe otomatik tarama yapmaz; son taranan dosyalar ve son kullanılan filtreler anında yüklenir.
           - 🚫 **Uzantı Kısıtlaması Yok**: Varsayılan olarak bilgisayardaki tüm dosya türlerini arar.
           - 📍 **Kolay Konum Seçimi**: Tüm bilgisayar, belirli bir sürücü (`C:\`, `D:\`) veya seçilen klasörde anlık arama.
-          - 🪟 **Yerel Windows Sağ Tık Menüsü**: Dosyaya sağ tıklayınca doğrudan Windows menüsü (Birlikte Aç, Özellikler, Klasörü Aç vb.) açılır.
+          - 🪟 **Yerel Windows Sağ Tık Menüsü + İçeren Klasörü Aç**: Sağ tıklayınca en üstte **`📂 İçeren Klasörü Aç`**, kopyalama kısayolları ve doğrudan Windows menüsü (Birlikte Aç, Notepad++, Özellikler vb.) açılır.
           - 🌐 **9 Uluslararası Dil Desteği**: TR, EN, DE, FR, ES, RU, ZH, JA, AR.
           
           ### 📥 İndir:

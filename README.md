@@ -7,10 +7,10 @@ Son kullanıcılar için sade, hızlı ve kullanımı kolay Windows dosya arama 
 ## 🌟 Özellikler
 
 - **🔍 Yalnızca Sade Dosya Arama:** Karmaşık geliştirici araçları ve gereksiz menüler olmadan doğrudan aradığınız dosyayı bulun (`rapor`, `fatura.pdf`, `*.jpg`, `belgeler\2026` gibi aramaları anında destekler).
-- **🧹 Her Açılışta Taze Veriler:** Program her açıldığında önceki oturumdaki eski önbellek ve eski aramalar otomatik silinir; diskinizdeki güncel dosyalar taranarak her zaman taze sonuçlar sunulur.
+- **💾 En Son Tarama ve Ayarlar Korunur:** Program açıldığında siz **`🔄 Yeniden Tara`** butonuna basmadığınız sürece diski baştan taramaz; en son taradığınız dosya listesi, arama metni ve seçimleriniz anında hazır yüklenir.
 - **🚫 Uzantı Kısıtlaması Yok:** Varsayılan olarak `.exe`, `.pdf`, `.docx`, `.zip`, `.jpg`, `.mp4` dahil bilgisayarınızdaki tüm dosya türleri kısıtlama olmadan aranır. İsterseniz isteğe bağlı uzantı kutusuyla belirli uzantılara odaklanabilirsiniz.
 - **📍 Konum & Klasör Seçimi:** Tüm bilgisayarda, seçtiğiniz sürücüde (`C:\`, `D:\`) veya belirlediğiniz tek bir klasörde arama yapabilirsiniz.
-- **🪟 Doğrudan Windows Sağ Tık Menüsü:** Bir dosyaya sağ tıkladığınızda doğrudan yerel Windows bağlam menüsü (*Aç, Birlikte Aç, Notepad++, Klasör Konumunu Aç, Kopyala, Özellikler*) açılır.
+- **🪟 Doğrudan Windows Sağ Tık Menüsü:** Bir dosyaya sağ tıkladığınızda en üstte **`📂 İçeren Klasörü Aç`** ve kopyalama seçenekleriyle birlikte doğrudan yerel Windows bağlam menüsü (*Aç, Birlikte Aç, Notepad++, Özellikler vb.*) açılır.
 - **⏹ İstediğiniz An Durdurun:** Devam eden taramayı tek tıkla durdurup o ana kadar bulunan dosyalarda arama yapmaya devam edebilirsiniz.
 - **🌐 9 Dil Desteği:** Türkçe, English, Deutsch, Français, Español, Русский, 中文, 日本語, العربية.
 
