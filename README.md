@@ -27,7 +27,17 @@ Son kullanıcılar için sade, hızlı ve kullanımı kolay Windows dosya arama 
   ```bash
   gh attestation verify WizFileUltra.exe --owner said19605353gemini-cell
   ```
-- **Windows Authenticode PE İmzası & Zaman Damgası:** Release içindeki `WizFileUltra.exe`, SHA-256 Authenticode imzası ve RFC 3161 DigiCert zaman damgasıyla imzalanır; ortak sertifika `WizFileUltra-CodeSigning.cer` ve özet listesi `SHA256SUMS.txt` Release eklerinde sunulur. *(Not: Tüm kullanıcılarda Windows SmartScreen uyarısını tamamen kaldırmak için ücretsiz açık kaynaklı [SignPath Foundation](https://signpath.org/open-source) veya özel bir CA sertifikası `CODESIGN_PFX_BASE64` secret'ı olarak bağlanabilir.)*
+- **Windows Authenticode & SignPath Foundation Desteği:**
+  - `.github/workflows/build.yml` iş akışı [SignPath Foundation](https://signpath.org/open-source) açık kaynak kod imzalama hattıyla (`signpath/github-action-submit-signing-request@v3`) doğrudan uyumludur.
+  - Repo **Settings → Secrets and variables → Actions** altında `SIGNPATH_API_TOKEN` ve `SIGNPATH_ORGANIZATION_ID` tanımlandığında (isteğe bağlı `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG`, `SIGNPATH_ARTIFACT_CONFIG_SLUG`), derlenen ikili dosya otomatik olarak SignPath'in güvenilir açık kaynak sertifikasıyla imzalanır.
+  - Bu secret'lar henüz tanımlanmadıysa iş akışı otomatik olarak `CODESIGN_PFX_BASE64` veya CI üzerinde oluşturulan SHA-256 Authenticode sertifikası + DigiCert RFC 3161 zaman damgası ile imzalamaya devam eder (`WizFileUltra-CodeSigning.cer` ve `SHA256SUMS.txt` Release eklerinde sunulur).
+
+### 🏛️ SignPath Foundation Kurulum Adımları (Proje Sahibi İçin)
+1. [SignPath Open Source](https://signpath.org/open-source) üzerinden başvuruyu gönderin (bu depo **MIT Lisansı**, herkese açık kaynak kod ve GitHub Actions `windows-latest` derleme hattı ile ön koşulları sağlar; GitHub ve SignPath hesaplarında 2FA/MFA açık olmalıdır).
+2. Onay sonrası SignPath panelinde organizasyonunuzu oluşturun, GitHub deposunu (`said19605353gemini-cell/detayli-dosya-arama`) Trusted Build System olarak bağlayın ve `wizfile-ultra` proje slug'ı ile `release-signing` politikasını tanımlayın (Artifact Configuration: `WizFileUltra.exe`).
+3. GitHub depo ayarlarından **Secrets** bölümüne `SIGNPATH_API_TOKEN` ve `SIGNPATH_ORGANIZATION_ID` ekleyin; sonraki her push/release otomatik olarak küresel güvenilir SignPath sertifikasıyla imzalanır.
+
+*(SignPath Foundation onayı etkinleştirildiğinde aşağıdaki atıf satırını aktif kullanabilirsiniz: "Free code signing provided by SignPath.io, certificate by SignPath Foundation".)*
 
 ---
 
@@ -42,4 +52,4 @@ dotnet build -c Release
 ---
 
 ## 📄 Lisans
-MIT License
+Bu proje [MIT Lisansı](LICENSE) altında açık kaynaklıdır.

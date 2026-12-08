@@ -9,6 +9,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  actions: read
 
 jobs:
   build:
@@ -27,7 +28,40 @@ jobs:
     - name: Build Application (Release)
       run: dotnet build WizFileUltra.csproj -c Release
 
-    - name: Sign Executable (Authenticode + Timestamp)
+    - name: Upload Unsigned Artifact (For SignPath)
+      id: upload-unsigned-artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: WizFileUltra-Unsigned
+        path: bin/Release/net48/WizFileUltra.exe
+        retention-days: 5
+
+    - name: Detect Signing Mode
+      id: sign-mode
+      shell: pwsh
+      env:
+        SP_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        SP_ORG_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORG_ID || vars.SIGNPATH_ORG_ID }}
+      run: |
+        $useSignPath = (-not [string]::IsNullOrWhiteSpace($env:SP_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SP_ORG_ID))
+        "use_signpath=$($useSignPath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        Write-Host "SignPath Foundation Signing Active: $useSignPath"
+
+    - name: Sign Executable via SignPath Foundation
+      if: steps.sign-mode.outputs.use_signpath == 'true'
+      uses: signpath/github-action-submit-signing-request@v3
+      with:
+        api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+        organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORG_ID || vars.SIGNPATH_ORG_ID }}
+        project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'wizfile-ultra' }}
+        signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+        artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG }}
+        github-artifact-id: ${{ steps.upload-unsigned-artifact.outputs.artifact-id }}
+        wait-for-completion: 'true'
+        output-artifact-directory: 'bin/Release/net48'
+
+    - name: Sign Executable (Authenticode Fallback + Timestamp)
+      if: steps.sign-mode.outputs.use_signpath != 'true'
       shell: pwsh
       env:
         CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
@@ -81,18 +115,29 @@ jobs:
           if (-not $signed) {
             throw "signtool.exe failed to sign $exePath"
           }
-
-          $sigInfo = Get-AuthenticodeSignature $exePath
-          Write-Host "Authenticode Signer: $($sigInfo.SignerCertificate.Subject)"
-          Write-Host "Timestamp Authority: $($sigInfo.TimeStamperCertificate.Subject)"
-          if (-not $sigInfo.SignerCertificate) {
-            throw "Signature verification failed: missing SignerCertificate."
-          }
         }
         finally {
           if ($cert -and (Test-Path "Cert:\CurrentUser\My\$($cert.Thumbprint)")) {
             Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
           }
+        }
+
+    - name: Verify Signed Binary & Export Public Certificate
+      shell: pwsh
+      run: |
+        $exePath = "bin/Release/net48/WizFileUltra.exe"
+        $sigInfo = Get-AuthenticodeSignature $exePath
+        if (-not $sigInfo.SignerCertificate) {
+          throw "Signature verification failed: missing SignerCertificate on $exePath"
+        }
+        Write-Host "Signature Status: $($sigInfo.Status)"
+        Write-Host "Authenticode Signer: $($sigInfo.SignerCertificate.Subject)"
+        Write-Host "Authenticode Issuer: $($sigInfo.SignerCertificate.Issuer)"
+        if ($sigInfo.TimeStamperCertificate) {
+          Write-Host "Timestamp Authority: $($sigInfo.TimeStamperCertificate.Subject)"
+        }
+        if (-not (Test-Path "WizFileUltra-CodeSigning.cer")) {
+          Export-Certificate -Cert $sigInfo.SignerCertificate -FilePath "WizFileUltra-CodeSigning.cer" -Type CERT | Out-Null
         }
 
     - name: Package Release ZIP & SHA-256 Checksums
@@ -121,12 +166,13 @@ jobs:
           WizFileUltra-v1.0.0.zip
           WizFileUltra-CodeSigning.cer
 
-    - name: Upload Artifact
+    - name: Upload Signed Release Artifact
       uses: actions/upload-artifact@v4
       with:
         name: WizFileUltra-Release
         path: |
           bin/Release/net48/WizFileUltra.exe
+          WizFileUltra-v1.0.0.zip
           WizFileUltra-CodeSigning.cer
           SHA256SUMS.txt
 
@@ -138,7 +184,7 @@ jobs:
         body: |
           🚀 **WizFile Ultra v1.0.0 Yayınlandı!**
           
-          Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya & klasör arama aracı.
+          Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya & klasör arama aracı (MIT Lisanslı Açık Kaynak).
           
           ### 🌟 Öne Çıkan Özellikler:
           - 🔍 **Dosya & Klasör Arama**: Yazdığınız anda eşleşen klasörleri (`<DIR>`), dosyaları ve bu klasörlerin içindeki tüm öğeleri (örn. `turbodm` yazdığınızda ilgili klasörler + içindeki tüm dosyalar) milisaniyeler içinde listeler.
@@ -149,7 +195,7 @@ jobs:
           - 🌐 **9 Uluslararası Dil Desteği**: TR, EN, DE, FR, ES, RU, ZH, JA, AR.
           
           ### 🔐 Ücretsiz GitHub İmzalama & Doğrulama:
-          - 🔏 **Authenticode PE İmzası + DigiCert Zaman Damgası**: `WizFileUltra.exe` SHA-256 kod imzası ve RFC 3161 zaman damgasıyla imzalanmıştır (public sertifika: `WizFileUltra-CodeSigning.cer`).
+          - 🔏 **Windows Authenticode PE İmzası + Zaman Damgası**: `WizFileUltra.exe` SHA-256 kod imzası ve RFC 3161 zaman damgasıyla imzalanmıştır (ortak sertifika: `WizFileUltra-CodeSigning.cer`). SignPath Foundation secret'ları bağlandığında otomatik olarak SignPath güvenilir sertifikasıyla imzalanır.
           - 🛡️ **GitHub Build Provenance (Sigstore)**: Dosyaların doğrudan bu açık kaynaklı depodan üretildiği kriptografik olarak onaylıdır:
             `gh attestation verify WizFileUltra.exe --owner said19605353gemini-cell`
           - #️⃣ **SHA-256 Doğrulama**: Tüm yayın dosyalarının özet değerleri `SHA256SUMS.txt` dosyasında yer alır.

@@ -9,6 +9,15 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <AssemblyName>WizFileUltra</AssemblyName>
     <RootNamespace>WizFileUltra</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>WizFile Ultra</Product>
+    <AssemblyTitle>WizFile Ultra</AssemblyTitle>
+    <Description>Fast, lightweight Windows NTFS and filesystem file/folder search tool.</Description>
+    <Company>said19605353gemini-cell</Company>
+    <Copyright>Copyright (c) 2026 said19605353gemini-cell</Copyright>
+    <RepositoryUrl>https://github.com/said19605353gemini-cell/detayli-dosya-arama</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>
