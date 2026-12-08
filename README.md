@@ -6,7 +6,7 @@ Son kullanıcılar için sade, hızlı ve kullanımı kolay Windows dosya arama 
 
 ## 🌟 Özellikler
 
-- **🔍 Yalnızca Sade Dosya Arama:** Karmaşık geliştirici araçları ve gereksiz menüler olmadan doğrudan aradığınız dosyayı bulun (`rapor`, `fatura.pdf`, `*.jpg`, `belgeler\2026` gibi aramaları anında destekler).
+- **🔍 Dosya ve Klasör Arama:** Karmaşık geliştirici araçları ve gereksiz menüler olmadan dosya veya klasör adıyla anında arama yapın (`turbodm` yazdığınızda eşleşen klasörleri, dosyaları ve o klasörlerin içindeki tüm alt dosya/klasörleri tek listede gösterir).
 - **💾 En Son Tarama ve Ayarlar Korunur:** Program açıldığında siz **`🔄 Yeniden Tara`** butonuna basmadığınız sürece diski baştan taramaz; en son taradığınız dosya listesi, arama metni ve seçimleriniz anında hazır yüklenir.
 - **🚫 Uzantı Kısıtlaması Yok:** Varsayılan olarak `.exe`, `.pdf`, `.docx`, `.zip`, `.jpg`, `.mp4` dahil bilgisayarınızdaki tüm dosya türleri kısıtlama olmadan aranır. İsterseniz isteğe bağlı uzantı kutusuyla belirli uzantılara odaklanabilirsiniz.
 - **📍 Konum & Klasör Seçimi:** Tüm bilgisayarda, seçtiğiniz sürücüde (`C:\`, `D:\`) veya belirlediğiniz tek bir klasörde arama yapabilirsiniz.

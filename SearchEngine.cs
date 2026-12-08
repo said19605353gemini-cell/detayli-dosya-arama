@@ -29,7 +29,8 @@ namespace WizFileUltra
     {
         private List<FileRecord> _allFiles = new List<FileRecord>();
         private readonly object _lock = new object();
-        private const int CacheMagicHeader = 0x57465532; // "WFU2"
+        private const int CacheMagicHeaderV2 = 0x57465532; // "WFU2"
+        private const int CacheMagicHeader = 0x57465533;   // "WFU3"
 
         private static readonly string CacheFilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -82,7 +83,7 @@ namespace WizFileUltra
                 {
                     if (fs.Length < 8) return false;
                     int magic = br.ReadInt32();
-                    if (magic != CacheMagicHeader) return false;
+                    if (magic != CacheMagicHeader && magic != CacheMagicHeaderV2) return false;
 
                     int count = br.ReadInt32();
                     if (count < 0 || count > 20_000_000) return false;
@@ -351,7 +352,12 @@ namespace WizFileUltra
             string drivePrefix = NormalizeFolderPrefix(options.TargetDrive);
             string folderPrefix = NormalizeFolderPrefix(options.TargetFolder);
 
-            var results = new List<FileRecord>(Math.Min(maxResults, 10000));
+            bool hasQueryFilters = andNameTokens.Count > 0 || andPathTokens.Count > 0 || andWildcards.Count > 0 || orTokens.Count > 0;
+            bool useRelevanceOrder = hasQueryFilters && sortCol == SortColumn.Name && sortAscending;
+
+            var tier0Folders = new List<FileRecord>();
+            var tier1Files = new List<FileRecord>();
+            var tier2Inside = new List<FileRecord>(Math.Min(maxResults, 10000));
 
             for (int i = 0; i < snapshot.Length; i++)
             {
@@ -359,7 +365,6 @@ namespace WizFileUltra
                     return new List<FileRecord>();
 
                 var file = snapshot[i];
-                if (file.IsDirectory) continue;
 
                 string name = file.Name;
                 if (string.IsNullOrEmpty(name)) continue;
@@ -375,11 +380,11 @@ namespace WizFileUltra
                 if (folderPrefix != null && !fullPath.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                // Uzanti filtresi
-                if (extSet.Count > 0 && !extSet.Contains(file.Extension))
+                // Uzanti filtresi varsa yalnizca o uzantidaki dosyalari goster
+                if (extSet.Count > 0 && (file.IsDirectory || !extSet.Contains(file.Extension)))
                     continue;
 
-                // Yol arama tokenlari
+                // Yol arama tokenlari (\ veya / iceren sorgular)
                 if (andPathTokens.Count > 0)
                 {
                     bool matched = true;
@@ -394,63 +399,111 @@ namespace WizFileUltra
                     if (!matched) continue;
                 }
 
-                // Dosya adi AND tokenlari
+                // Surucu harfi (C:\) disindaki yol: klasor isimleri + dosya adi
+                string pathNoDrive = (fullPath.Length > 3 && fullPath[1] == ':' && fullPath[2] == '\\')
+                    ? fullPath.Substring(3)
+                    : fullPath;
+
+                bool nameMatchedAll = true;
+                bool pathMatchedAll = true;
+
+                // Kelime (AND) tokenlari: hem ada hem klasor yoluna bak
                 if (andNameTokens.Count > 0)
                 {
-                    bool matched = true;
                     for (int t = 0; t < andNameTokens.Count; t++)
                     {
-                        if (name.IndexOf(andNameTokens[t], StringComparison.OrdinalIgnoreCase) < 0)
+                        string tok = andNameTokens[t];
+                        if (name.IndexOf(tok, StringComparison.OrdinalIgnoreCase) < 0)
                         {
-                            matched = false;
+                            nameMatchedAll = false;
+                        }
+                        if (pathNoDrive.IndexOf(tok, StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            pathMatchedAll = false;
                             break;
                         }
                     }
-                    if (!matched) continue;
+                    if (!pathMatchedAll) continue;
                 }
 
-                // Joker (* / ?) eslesmeleri
+                // Joker (* / ?) eslesmeleri: ad veya herhangi bir ust klasor adi eslesebilir
                 if (andWildcards.Count > 0)
                 {
-                    bool matched = true;
                     for (int w = 0; w < andWildcards.Count; w++)
                     {
-                        if (!WildcardMatch(name, andWildcards[w]))
+                        string pat = andWildcards[w];
+                        if (!WildcardMatch(name, pat))
                         {
-                            matched = false;
-                            break;
+                            nameMatchedAll = false;
+                            if (!PathContainsWildcardSegment(pathNoDrive, pat))
+                            {
+                                pathMatchedAll = false;
+                                break;
+                            }
                         }
                     }
-                    if (!matched) continue;
+                    if (!pathMatchedAll) continue;
                 }
 
                 // OR (|) tokenlari
                 if (orTokens.Count > 0)
                 {
-                    bool anyGroupFailed = false;
-                    foreach (var group in orTokens)
+                    for (int o = 0; o < orTokens.Count; o++)
                     {
-                        bool groupMatched = false;
+                        string[] group = orTokens[o];
+                        bool nameGroupMatched = false;
+                        bool pathGroupMatched = false;
                         for (int g = 0; g < group.Length; g++)
                         {
                             if (name.IndexOf(group[g], StringComparison.OrdinalIgnoreCase) >= 0)
                             {
-                                groupMatched = true;
+                                nameGroupMatched = true;
+                                pathGroupMatched = true;
                                 break;
                             }
+                            if (pathNoDrive.IndexOf(group[g], StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                pathGroupMatched = true;
+                            }
                         }
-                        if (!groupMatched)
+                        if (!nameGroupMatched) nameMatchedAll = false;
+                        if (!pathGroupMatched)
                         {
-                            anyGroupFailed = true;
+                            pathMatchedAll = false;
                             break;
                         }
                     }
-                    if (anyGroupFailed) continue;
+                    if (!pathMatchedAll) continue;
                 }
 
-                results.Add(file);
-                if (results.Count >= maxResults)
-                    break;
+                if (!hasQueryFilters)
+                {
+                    if (file.IsDirectory)
+                    {
+                        if (tier0Folders.Count < maxResults) tier0Folders.Add(file);
+                    }
+                    else if (tier1Files.Count < maxResults)
+                    {
+                        tier1Files.Add(file);
+                    }
+                    if (tier0Folders.Count + tier1Files.Count >= maxResults)
+                        break;
+                }
+                else if (nameMatchedAll)
+                {
+                    if (file.IsDirectory)
+                    {
+                        if (tier0Folders.Count < maxResults) tier0Folders.Add(file);
+                    }
+                    else if (tier1Files.Count < maxResults)
+                    {
+                        tier1Files.Add(file);
+                    }
+                }
+                else if (tier2Inside.Count < maxResults)
+                {
+                    tier2Inside.Add(file);
+                }
             }
 
             if (ct.IsCancellationRequested)
@@ -477,12 +530,57 @@ namespace WizFileUltra
                     break;
             }
 
+            if (useRelevanceOrder)
+            {
+                tier0Folders.Sort(comp);
+                tier1Files.Sort(comp);
+                tier2Inside.Sort((a, b) =>
+                {
+                    int dirCmp = b.IsDirectory.CompareTo(a.IsDirectory);
+                    return dirCmp != 0 ? dirCmp : comp(a, b);
+                });
+
+                var merged = new List<FileRecord>(Math.Min(maxResults, tier0Folders.Count + tier1Files.Count + tier2Inside.Count));
+                AddUpToLimit(merged, tier0Folders, maxResults);
+                AddUpToLimit(merged, tier1Files, maxResults);
+                AddUpToLimit(merged, tier2Inside, maxResults);
+                return merged;
+            }
+
+            var results = new List<FileRecord>(Math.Min(maxResults, tier0Folders.Count + tier1Files.Count + tier2Inside.Count));
+            AddUpToLimit(results, tier0Folders, maxResults);
+            AddUpToLimit(results, tier1Files, maxResults);
+            AddUpToLimit(results, tier2Inside, maxResults);
+
             if (sortAscending)
                 results.Sort(comp);
             else
                 results.Sort((a, b) => comp(b, a));
 
             return results;
+        }
+
+        private static void AddUpToLimit(List<FileRecord> dest, List<FileRecord> source, int limit)
+        {
+            for (int i = 0; i < source.Count && dest.Count < limit; i++)
+            {
+                dest.Add(source[i]);
+            }
+        }
+
+        private static bool PathContainsWildcardSegment(string pathNoDrive, string pattern)
+        {
+            int start = 0;
+            while (start < pathNoDrive.Length)
+            {
+                int slash = pathNoDrive.IndexOf('\\', start);
+                int len = (slash < 0 ? pathNoDrive.Length : slash) - start;
+                if (len > 0 && WildcardMatch(pathNoDrive.Substring(start, len), pattern))
+                    return true;
+                if (slash < 0) break;
+                start = slash + 1;
+            }
+            return false;
         }
 
         private static string NormalizeFolderPrefix(string folder)

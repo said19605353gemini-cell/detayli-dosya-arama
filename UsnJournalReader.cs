@@ -284,7 +284,7 @@ namespace WizFileUltra
 
                         foreach (var kv in dirMap)
                         {
-                            ResolveDirPath(kv.Key, dirMap, dirPathCache, rootPrefix);
+                            kv.Value.FullPath = ResolveDirPath(kv.Key, dirMap, dirPathCache, rootPrefix);
                         }
 
                         foreach (var fileRec in filesOnly)
@@ -297,8 +297,8 @@ namespace WizFileUltra
                             fileRec.FullPath = parentPath + "\\" + fileRec.Name;
                         }
 
-                        progressCallback?.Invoke(filesOnly.Count);
-                        return filesOnly;
+                        progressCallback?.Invoke(allRecords.Count);
+                        return allRecords;
                     }
                     finally
                     {
@@ -553,10 +553,21 @@ namespace WizFileUltra
 
                     if (isDir)
                     {
+                        string fullDirPath = JoinDisplayPath(dir, name);
+                        DateTime dt = FileTimeToLocalDateTime(data.ftLastWriteTime);
+                        filesOut.Add(new FileRecord
+                        {
+                            Name = name,
+                            FullPath = fullDirPath,
+                            IsDirectory = true,
+                            Size = -1,
+                            ModifiedDate = dt
+                        });
+
                         // Sembolik baglantilari ve junction noktalarini atla (sonsuz dongu / cift kayit onlenir)
                         if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
                         {
-                            dirsOut.Add(JoinDisplayPath(dir, name));
+                            dirsOut.Add(fullDirPath);
                         }
                     }
                     else

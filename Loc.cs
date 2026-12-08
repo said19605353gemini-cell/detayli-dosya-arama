@@ -12,7 +12,7 @@ namespace WizFileUltra
             ["tr"] = new Dictionary<string, string>
             {
                 ["Title"] = "WizFile Ultra - Hızlı Dosya Arama",
-                ["SearchHint"] = "Dosya adı yazın... (örn: fatura, rapor.pdf, *.jpg)",
+                ["SearchHint"] = "Dosya veya klasör adı yazın... (örn: turbodm, fatura.pdf, *.jpg)",
                 ["ClearSearch"] = "Aramayı Temizle",
                 ["Rescan"] = "🔄 Yeniden Tara",
                 ["Stop"] = "⏹ Durdur",
@@ -45,7 +45,7 @@ namespace WizFileUltra
             ["en"] = new Dictionary<string, string>
             {
                 ["Title"] = "WizFile Ultra - Fast File Search",
-                ["SearchHint"] = "Type a file name... (e.g. invoice, report.pdf, *.jpg)",
+                ["SearchHint"] = "Type a file or folder name... (e.g. turbodm, report.pdf, *.jpg)",
                 ["ClearSearch"] = "Clear Search",
                 ["Rescan"] = "🔄 Rescan",
                 ["Stop"] = "⏹ Stop",

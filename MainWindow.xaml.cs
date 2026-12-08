@@ -513,9 +513,9 @@ namespace WizFileUltra
                 return;
             }
 
-            if (!File.Exists(item.FullPath))
+            if (!File.Exists(item.FullPath) && !Directory.Exists(item.FullPath))
             {
-                // Dosya artik yoksa basit menu acilsin
+                // Oge artik yoksa basit menu acilsin
                 return;
             }
 
@@ -544,7 +544,7 @@ namespace WizFileUltra
 
             try
             {
-                if (File.Exists(item.FullPath))
+                if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))
                 {
                     Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
                 }
@@ -566,7 +566,7 @@ namespace WizFileUltra
 
             try
             {
-                if (File.Exists(item.FullPath))
+                if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))
                 {
                     Process.Start("explorer.exe", $"/select,\"{item.FullPath}\"");
                 }
@@ -591,9 +591,13 @@ namespace WizFileUltra
 
         private void CopySelectedDirectory()
         {
-            if (DgResults.SelectedItem is FileRecord item && !string.IsNullOrEmpty(item.DirectoryPath))
+            if (DgResults.SelectedItem is FileRecord item)
             {
-                Clipboard.SetText(item.DirectoryPath);
+                string folderPath = item.IsDirectory ? item.FullPath : item.DirectoryPath;
+                if (!string.IsNullOrEmpty(folderPath))
+                {
+                    Clipboard.SetText(folderPath);
+                }
             }
         }
 

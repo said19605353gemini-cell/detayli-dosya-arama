@@ -70,8 +70,9 @@ namespace WizFileUltra
             get
             {
                 if (string.IsNullOrEmpty(FullPath)) return "";
-                if (IsDirectory) return FullPath;
                 int idx = FullPath.LastIndexOf('\\');
+                if (idx == 2 && FullPath.Length >= 3 && FullPath[1] == ':')
+                    return FullPath.Substring(0, 3);
                 return idx > 0 ? FullPath.Substring(0, idx) : FullPath;
             }
         }
@@ -80,7 +81,7 @@ namespace WizFileUltra
         {
             get
             {
-                if (IsDirectory) return "<DIR>";
+                if (IsDirectory) return "";
                 if (_size < 0) return "—";
                 if (_size == 0) return "0 B";
                 if (_size < 1024) return _size + " B";

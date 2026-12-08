@@ -99,7 +99,7 @@
                                 <TextBox x:Name="TxtSearch" BorderThickness="0" Background="Transparent"
                                          Padding="2,8" FontSize="14.5" VerticalContentAlignment="Center"
                                          TextChanged="TxtSearch_TextChanged"/>
-                                <TextBlock x:Name="TxtSearchHint" Text="Dosya adı yazın... (örn: fatura, rapor.pdf, *.jpg)"
+                                <TextBlock x:Name="TxtSearchHint" Text="Dosya veya klasör adı yazın... (örn: turbodm, fatura.pdf, *.jpg)"
                                            Foreground="#94A3B8" FontSize="14" VerticalAlignment="Center" Margin="4,0,0,0"
                                            IsHitTestVisible="False">
                                     <TextBlock.Style>

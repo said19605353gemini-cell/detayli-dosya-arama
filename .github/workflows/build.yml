@@ -51,8 +51,8 @@ jobs:
           Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya arama aracı.
           
           ### 🌟 Öne Çıkan Özellikler:
-          - 🔍 **Sade Dosya Arama**: Yazdığınız anda dosyaları adı, joker karakter (`*.pdf`) veya yoluyla milisaniyeler içinde bulur.
-          - 💾 **Son Tarama ve Ayarlar Kalıcıdır**: Siz **`🔄 Yeniden Tara`** demedikçe otomatik tarama yapmaz; son taranan dosyalar ve son kullanılan filtreler anında yüklenir.
+          - 🔍 **Dosya & Klasör Arama**: Yazdığınız anda eşleşen klasörleri (`<DIR>`), dosyaları ve bu klasörlerin içindeki tüm öğeleri (örn. `turbodm` yazdığınızda ilgili klasörler + içindeki tüm dosyalar) milisaniyeler içinde listeler.
+          - 💾 **Son Tarama ve Ayarlar Kalıcıdır**: Siz **`🔄 Yeniden Tara`** demedikçe otomatik tarama yapmaz; son taranan dosyalar ve son kullanılan filtreler anında yüklenir. **`🔄 Yeniden Tara`** dediğinizde eski önbellek silinip sıfırdan taze tarama yapılır.
           - 🚫 **Uzantı Kısıtlaması Yok**: Varsayılan olarak bilgisayardaki tüm dosya türlerini arar.
           - 📍 **Kolay Konum Seçimi**: Tüm bilgisayar, belirli bir sürücü (`C:\`, `D:\`) veya seçilen klasörde anlık arama.
           - 🪟 **Yerel Windows Sağ Tık Menüsü + İçeren Klasörü Aç**: Sağ tıklayınca en üstte **`📂 İçeren Klasörü Aç`**, kopyalama kısayolları ve doğrudan Windows menüsü (Birlikte Aç, Notepad++, Özellikler vb.) açılır.
