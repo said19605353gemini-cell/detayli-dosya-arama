@@ -188,7 +188,7 @@ jobs:
           
           ### 🌟 Öne Çıkan Özellikler:
           - 🔍 **Dosya & Klasör Arama**: Yazdığınız anda eşleşen klasörleri (`<DIR>`), dosyaları ve bu klasörlerin içindeki tüm öğeleri (örn. `turbodm` yazdığınızda ilgili klasörler + içindeki tüm dosyalar) milisaniyeler içinde listeler.
-          - 💾 **Son Tarama ve Ayarlar Kalıcıdır**: Siz **`🔄 Yeniden Tara`** demedikçe otomatik tarama yapmaz; son taranan dosyalar ve son kullanılan filtreler anında yüklenir. **`🔄 Yeniden Tara`** dediğinizde eski önbellek silinip sıfırdan taze tarama yapılır.
+          - 💾 **Sürücü Bazlı Kalıcı Önbellek & Eski Aramalar (`🕒`)**: `C:\`, `D:\` veya seçili bir klasörü ayrı ayrı taradığınızda daha önce taradığınız diğer sürücü verileri silinmez; tümü kalıcı kaydedilir ve programı kapatıp açsanız bile yeniden taramadan aranır. Son arama geçmişi de `🕒` butonunda saklanır.
           - 🚫 **Uzantı Kısıtlaması Yok**: Varsayılan olarak bilgisayardaki tüm dosya türlerini arar.
           - 📍 **Kolay Konum Seçimi**: Tüm bilgisayar, belirli bir sürücü (`C:\`, `D:\`) veya seçilen klasörde anlık arama.
           - 🪟 **Yerel Windows Sağ Tık Menüsü + İçeren Klasörü Aç**: Sağ tıklayınca en üstte **`📂 İçeren Klasörü Aç`**, kopyalama kısayolları ve doğrudan Windows menüsü (Birlikte Aç, Notepad++, Özellikler vb.) açılır.

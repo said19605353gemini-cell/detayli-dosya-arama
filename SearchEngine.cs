@@ -29,6 +29,8 @@ namespace WizFileUltra
     {
         private List<FileRecord> _allFiles = new List<FileRecord>();
         private readonly object _lock = new object();
+        private readonly object _saveLock = new object();
+        private volatile bool _cacheDirty = false;
         private const int CacheMagicHeaderV2 = 0x57465532; // "WFU2"
         private const int CacheMagicHeader = 0x57465533;   // "WFU3"
 
@@ -36,6 +38,8 @@ namespace WizFileUltra
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "WizFileUltra",
             "file_cache.dat");
+
+        public bool IsCacheDirty => _cacheDirty;
 
         public int TotalFilesCount
         {
@@ -49,17 +53,97 @@ namespace WizFileUltra
         {
             lock (_lock)
             {
-                _allFiles.Clear();
+                if (_allFiles.Count > 0)
+                {
+                    _allFiles.Clear();
+                    _cacheDirty = true;
+                }
             }
+        }
+
+        public int RemoveDriveEntries(string driveRoot)
+        {
+            string prefix = NormalizeFolderPrefix(driveRoot);
+            if (prefix == null) return 0;
+
+            lock (_lock)
+            {
+                int removed = _allFiles.RemoveAll(r =>
+                    r.FullPath != null &&
+                    r.FullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (removed > 0) _cacheDirty = true;
+                return removed;
+            }
+        }
+
+        public int RemoveFolderEntries(string folderPath)
+        {
+            string prefix = NormalizeFolderPrefix(folderPath);
+            if (prefix == null) return 0;
+            string exact = prefix.TrimEnd('\\');
+
+            lock (_lock)
+            {
+                int removed = _allFiles.RemoveAll(r =>
+                    r.FullPath != null &&
+                    (r.FullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                     (exact.Length > 2 && string.Equals(r.FullPath, exact, StringComparison.OrdinalIgnoreCase))));
+                if (removed > 0) _cacheDirty = true;
+                return removed;
+            }
+        }
+
+        public Dictionary<string, int> GetDriveFileCounts()
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            lock (_lock)
+            {
+                for (int i = 0; i < _allFiles.Count; i++)
+                {
+                    string p = _allFiles[i].FullPath;
+                    if (p != null && p.Length >= 3 && p[1] == ':' && p[2] == '\\')
+                    {
+                        string root = char.ToUpperInvariant(p[0]) + ":\\";
+                        counts[root] = counts.TryGetValue(root, out int c) ? c + 1 : 1;
+                    }
+                }
+            }
+            return counts;
+        }
+
+        public bool HasEntriesForFolder(string folderPath)
+        {
+            string prefix = NormalizeFolderPrefix(folderPath);
+            if (prefix == null) return false;
+            string exact = prefix.TrimEnd('\\');
+
+            lock (_lock)
+            {
+                for (int i = 0; i < _allFiles.Count; i++)
+                {
+                    string p = _allFiles[i].FullPath;
+                    if (p == null) continue;
+                    if (p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                        (exact.Length > 2 && string.Equals(p, exact, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         public void DeleteCache()
         {
             try
             {
-                if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
-                string tempPath = CacheFilePath + ".tmp";
-                if (File.Exists(tempPath)) File.Delete(tempPath);
+                lock (_saveLock)
+                {
+                    if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
+                    string tempPath = CacheFilePath + ".tmp";
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
+                    _cacheDirty = false;
+                }
             }
             catch (Exception ex)
             {
@@ -105,6 +189,7 @@ namespace WizFileUltra
                     lock (_lock)
                     {
                         _allFiles = list;
+                        _cacheDirty = false;
                     }
                     return true;
                 }
@@ -120,34 +205,47 @@ namespace WizFileUltra
         {
             try
             {
-                string dir = Path.GetDirectoryName(CacheFilePath);
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-
-                List<FileRecord> snapshot;
-                lock (_lock)
+                lock (_saveLock)
                 {
-                    snapshot = new List<FileRecord>(_allFiles);
-                }
-
-                string tempPath = CacheFilePath + ".tmp";
-                using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024))
-                using (var bw = new BinaryWriter(fs))
-                {
-                    bw.Write(CacheMagicHeader);
-                    bw.Write(snapshot.Count);
-                    for (int i = 0; i < snapshot.Count; i++)
+                    List<FileRecord> snapshot;
+                    lock (_lock)
                     {
-                        var rec = snapshot[i];
-                        bw.Write(rec.Name ?? "");
-                        bw.Write(rec.FullPath ?? "");
-                        bw.Write(rec.IsDirectory);
-                        bw.Write(rec.Size);
-                        bw.Write(rec.ModifiedDate.ToBinary());
+                        snapshot = new List<FileRecord>(_allFiles);
                     }
-                }
 
-                if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
-                File.Move(tempPath, CacheFilePath);
+                    if (snapshot.Count == 0)
+                    {
+                        if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
+                        string emptyTmp = CacheFilePath + ".tmp";
+                        if (File.Exists(emptyTmp)) File.Delete(emptyTmp);
+                        _cacheDirty = false;
+                        return;
+                    }
+
+                    string dir = Path.GetDirectoryName(CacheFilePath);
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                    string tempPath = CacheFilePath + ".tmp";
+                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024))
+                    using (var bw = new BinaryWriter(fs))
+                    {
+                        bw.Write(CacheMagicHeader);
+                        bw.Write(snapshot.Count);
+                        for (int i = 0; i < snapshot.Count; i++)
+                        {
+                            var rec = snapshot[i];
+                            bw.Write(rec.Name ?? "");
+                            bw.Write(rec.FullPath ?? "");
+                            bw.Write(rec.IsDirectory);
+                            bw.Write(rec.Size);
+                            bw.Write(rec.ModifiedDate.ToBinary());
+                        }
+                    }
+
+                    if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
+                    File.Move(tempPath, CacheFilePath);
+                    _cacheDirty = false;
+                }
             }
             catch (Exception ex)
             {
@@ -157,12 +255,16 @@ namespace WizFileUltra
 
         public async Task IndexDrivesAsync(
             List<DriveInfo> drivesToScan,
+            bool replaceAll,
             IProgress<string> statusProgress,
             IProgress<int> countProgress,
             Action onPartialAvailable,
             CancellationToken ct)
         {
-            Clear();
+            if (replaceAll)
+            {
+                Clear();
+            }
 
             try
             {
@@ -171,11 +273,17 @@ namespace WizFileUltra
                 {
                     if (ct.IsCancellationRequested) break;
 
+                    if (!replaceAll)
+                    {
+                        RemoveDriveEntries(drive.Name);
+                    }
+
                     statusProgress?.Report($"{Loc.Get("Scanning")} {drive.Name}");
                     int driveBaseCount = completedCount;
                     var sw = Stopwatch.StartNew();
                     long lastUiNotifyMs = 0;
                     bool usedBatch = false;
+                    int batchCount = 0;
 
                     await Task.Run(() =>
                     {
@@ -189,6 +297,8 @@ namespace WizFileUltra
                                 lock (_lock)
                                 {
                                     _allFiles.AddRange(batch);
+                                    _cacheDirty = true;
+                                    batchCount += batch.Count;
                                 }
                                 long now = sw.ElapsedMilliseconds;
                                 if (now - lastUiNotifyMs > 800)
@@ -203,8 +313,13 @@ namespace WizFileUltra
                             if (!usedBatch && records.Count > 0)
                             {
                                 _allFiles.AddRange(records);
+                                _cacheDirty = true;
+                                completedCount += records.Count;
                             }
-                            completedCount = _allFiles.Count;
+                            else
+                            {
+                                completedCount += batchCount;
+                            }
                         }
                     }, CancellationToken.None);
 
@@ -214,10 +329,7 @@ namespace WizFileUltra
             }
             catch (OperationCanceledException) { }
 
-            if (TotalFilesCount > 0)
-            {
-                await Task.Run(() => SaveToCache());
-            }
+            await Task.Run(() => SaveToCache());
         }
 
         public async Task IndexFolderAsync(
@@ -227,9 +339,10 @@ namespace WizFileUltra
             Action onPartialAvailable,
             CancellationToken ct)
         {
-            Clear();
             if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
                 return;
+
+            RemoveFolderEntries(folderPath);
 
             statusProgress?.Report($"{Loc.Get("Scanning")} {folderPath}");
             var sw = Stopwatch.StartNew();
@@ -246,6 +359,7 @@ namespace WizFileUltra
                         lock (_lock)
                         {
                             _allFiles.AddRange(batch);
+                            _cacheDirty = true;
                         }
                         long now = sw.ElapsedMilliseconds;
                         if (now - lastUiNotifyMs > 600)
@@ -256,10 +370,7 @@ namespace WizFileUltra
                     });
             }, CancellationToken.None);
 
-            if (TotalFilesCount > 0)
-            {
-                await Task.Run(() => SaveToCache());
-            }
+            await Task.Run(() => SaveToCache());
 
             countProgress?.Report(TotalFilesCount);
             onPartialAvailable?.Invoke();

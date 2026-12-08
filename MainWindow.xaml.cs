@@ -24,10 +24,14 @@ namespace WizFileUltra
         private CancellationTokenSource _metaCts;
 
         private readonly DispatcherTimer _debounceTimer;
+        private readonly DispatcherTimer _historySaveTimer;
+        private readonly Dictionary<string, string> _driveBaseLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private AppSettings _settings = new AppSettings();
         private SortColumn _currentSortCol = SortColumn.Name;
         private bool _sortAscending = true;
         private bool _isScanning = false;
         private bool _isClosing = false;
+        private bool _isInitializing = true;
         private bool _rightClickedOnRow = false;
         private string _selectedFolderPath = "";
 
@@ -40,26 +44,35 @@ namespace WizFileUltra
             _debounceTimer.Tick += (s, e) =>
             {
                 _debounceTimer.Stop();
+                if (!_isInitializing) SaveUserSettings();
                 TriggerSearchAsync();
+            };
+
+            _historySaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            _historySaveTimer.Tick += (s, e) =>
+            {
+                _historySaveTimer.Stop();
+                if (!_isInitializing) RecordCurrentSearchToHistory(saveNow: true);
             };
 
             Loaded += async (s, e) =>
             {
-                var settings = AppSettings.Load();
-                string lang = string.IsNullOrEmpty(settings.Language) ? "tr" : settings.Language;
+                _isInitializing = true;
+                _settings = AppSettings.Load();
+                string lang = string.IsNullOrEmpty(_settings.Language) ? "tr" : _settings.Language;
                 SelectLanguageCombo(lang);
                 ApplyLanguage(lang, triggerSearch: false);
 
                 PopulateDrives();
 
                 // En son kullanilan arama, uzanti, surucu ve klasor ayarlarini geri yukle
-                TxtSearch.Text = settings.SearchText ?? "";
-                TxtCustomExt.Text = settings.CustomExtensions ?? "";
-                SelectDriveCombo(settings.SelectedDrive ?? "");
+                TxtSearch.Text = _settings.SearchText ?? "";
+                TxtCustomExt.Text = _settings.CustomExtensions ?? "";
+                SelectDriveCombo(_settings.SelectedDrive ?? "");
 
-                if (!string.IsNullOrEmpty(settings.SelectedFolder) && Directory.Exists(settings.SelectedFolder))
+                if (!string.IsNullOrEmpty(_settings.SelectedFolder) && Directory.Exists(_settings.SelectedFolder))
                 {
-                    _selectedFolderPath = settings.SelectedFolder;
+                    _selectedFolderPath = _settings.SelectedFolder;
                     TxtSelectedFolder.Text = _selectedFolderPath;
                     BorderSelectedFolder.Visibility = Visibility.Visible;
                 }
@@ -68,22 +81,24 @@ namespace WizFileUltra
                     ClearSelectedFolderUiOnly();
                 }
 
+                UpdateHistoryButtonState();
                 CmbLanguage.SelectionChanged += CmbLanguage_SelectionChanged;
                 CmbDrives.SelectionChanged += CmbDrives_SelectionChanged;
+                _isInitializing = false;
                 TxtSearch.Focus();
 
-                // Tekrar tara demeden disk taramasi yapmaz; en son taranan verileri onbellekten yukler
+                // Tekrar tara demeden disk taramasi yapmaz; C:\, D:\ vb. tum taranmis verileri yukler
                 bool hasCache = await _engine.LoadFromCacheAsync();
                 if (!_isClosing)
                 {
+                    UpdateDriveComboLabels();
+                    UpdateStatusBarSummary();
                     if (hasCache && _engine.TotalFilesCount > 0)
                     {
-                        TxtStatus.Text = $"{Loc.Get("Ready")} — {_engine.TotalFilesCount:N0} {Loc.Get("FilesCount")} ({Loc.Get("CachedHint")})";
                         TriggerSearchAsync();
                     }
                     else
                     {
-                        TxtStatus.Text = Loc.Get("FirstScanHint");
                         UpdateStatusBarCountOnly();
                     }
                 }
@@ -92,10 +107,17 @@ namespace WizFileUltra
             Closing += (s, e) =>
             {
                 _isClosing = true;
+                _debounceTimer.Stop();
+                _historySaveTimer.Stop();
                 _scanCts?.Cancel();
                 _searchCts?.Cancel();
                 _metaCts?.Cancel();
+                RecordCurrentSearchToHistory(saveNow: false);
                 SaveUserSettings();
+                if (_engine.IsCacheDirty)
+                {
+                    _engine.SaveToCache();
+                }
             };
         }
 
@@ -114,6 +136,7 @@ namespace WizFileUltra
         private void PopulateDrives()
         {
             CmbDrives.Items.Clear();
+            _driveBaseLabels.Clear();
             CmbDrives.Items.Add(new ComboBoxItem { Content = Loc.Get("AllDrives"), Tag = "" });
 
             foreach (var d in DriveInfo.GetDrives())
@@ -122,9 +145,11 @@ namespace WizFileUltra
                 {
                     if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable))
                     {
+                        string baseLabel = $"{d.Name} ({d.DriveFormat})";
+                        _driveBaseLabels[d.Name] = baseLabel;
                         CmbDrives.Items.Add(new ComboBoxItem
                         {
-                            Content = $"{d.Name} ({d.DriveFormat})",
+                            Content = baseLabel,
                             Tag = d.Name
                         });
                     }
@@ -133,6 +158,37 @@ namespace WizFileUltra
             }
 
             CmbDrives.SelectedIndex = 0;
+            UpdateDriveComboLabels();
+        }
+
+        private void UpdateDriveComboLabels()
+        {
+            var counts = _engine.GetDriveFileCounts();
+            int total = _engine.TotalFilesCount;
+
+            for (int i = 0; i < CmbDrives.Items.Count; i++)
+            {
+                if (CmbDrives.Items[i] is ComboBoxItem item)
+                {
+                    string tag = item.Tag as string ?? "";
+                    if (string.IsNullOrEmpty(tag))
+                    {
+                        item.Content = total > 0 ? $"{Loc.Get("AllDrives")}  ({total:N0})" : Loc.Get("AllDrives");
+                    }
+                    else
+                    {
+                        string baseLabel = _driveBaseLabels.TryGetValue(tag, out string b) ? b : tag;
+                        if (counts.TryGetValue(tag, out int cnt) && cnt > 0)
+                        {
+                            item.Content = $"{baseLabel}  ✓ {cnt:N0}";
+                        }
+                        else
+                        {
+                            item.Content = baseLabel;
+                        }
+                    }
+                }
+            }
         }
 
         private void SelectDriveCombo(string driveTag)
@@ -157,43 +213,106 @@ namespace WizFileUltra
         private void SaveUserSettings()
         {
             string selectedDriveTag = (CmbDrives.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
-            new AppSettings
+            _settings.Language = Loc.CurrentLanguage;
+            _settings.SearchText = TxtSearch?.Text ?? "";
+            _settings.CustomExtensions = TxtCustomExt?.Text ?? "";
+            _settings.SelectedDrive = selectedDriveTag;
+            _settings.SelectedFolder = _selectedFolderPath ?? "";
+            _settings.Save();
+        }
+
+        private void RecordCurrentSearchToHistory(bool saveNow)
+        {
+            string query = TxtSearch?.Text?.Trim();
+            if (string.IsNullOrEmpty(query)) return;
+            _settings.AddSearchHistory(query);
+            UpdateHistoryButtonState();
+            if (saveNow) SaveUserSettings();
+        }
+
+        private void UpdateHistoryButtonState()
+        {
+            if (BtnHistory == null) return;
+            bool hasItems = _settings?.SearchHistory != null && _settings.SearchHistory.Count > 0;
+            BtnHistory.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            BtnHistory.ToolTip = Loc.Get("SearchHistoryTip");
+        }
+
+        private void UpdateStatusBarSummary(string statusPrefix = null)
+        {
+            if (_isScanning || TxtStatus == null) return;
+
+            if (_engine.TotalFilesCount == 0)
             {
-                Language = Loc.CurrentLanguage,
-                SearchText = TxtSearch?.Text ?? "",
-                CustomExtensions = TxtCustomExt?.Text ?? "",
-                SelectedDrive = selectedDriveTag,
-                SelectedFolder = _selectedFolderPath ?? ""
-            }.Save();
+                TxtStatus.Text = statusPrefix ?? Loc.Get("FirstScanHint");
+                return;
+            }
+
+            string prefix = statusPrefix ?? Loc.Get("Ready");
+            var counts = _engine.GetDriveFileCounts();
+            string selectedDriveTag = (CmbDrives.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+
+            if (!string.IsNullOrEmpty(_selectedFolderPath))
+            {
+                if (!_engine.HasEntriesForFolder(_selectedFolderPath))
+                {
+                    TxtStatus.Text = $"⚠ {_selectedFolderPath}: {Loc.Get("DriveNotScannedHint")}";
+                }
+                else
+                {
+                    TxtStatus.Text = $"{prefix} — {_selectedFolderPath} • {Loc.Get("TotalFiles")}: {_engine.TotalFilesCount:N0} ({Loc.Get("CachedHint")})";
+                }
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(selectedDriveTag))
+            {
+                if (!counts.TryGetValue(selectedDriveTag, out int driveCount) || driveCount == 0)
+                {
+                    TxtStatus.Text = $"⚠ {selectedDriveTag.TrimEnd('\\')}: {Loc.Get("DriveNotScannedHint")}";
+                }
+                else
+                {
+                    TxtStatus.Text = $"{prefix} — {selectedDriveTag.TrimEnd('\\')} ({driveCount:N0} {Loc.Get("SavedLabel")}) • {Loc.Get("TotalFiles")}: {_engine.TotalFilesCount:N0} ({Loc.Get("CachedHint")})";
+                }
+                return;
+            }
+
+            var driveParts = counts
+                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => $"{kv.Key.TrimEnd('\\')} ({kv.Value:N0})")
+                .ToList();
+
+            string summary = driveParts.Count > 0
+                ? string.Join(", ", driveParts)
+                : $"{_engine.TotalFilesCount:N0} {Loc.Get("FilesCount")}";
+
+            TxtStatus.Text = $"{prefix} — {summary} • {Loc.Get("TotalFiles")}: {_engine.TotalFilesCount:N0} ({Loc.Get("CachedHint")})";
         }
 
         private void CmbDrives_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbDrives.SelectedItem == null) return;
+            if (CmbDrives.SelectedItem == null || _isInitializing) return;
 
             if (!string.IsNullOrEmpty(_selectedFolderPath))
             {
                 ClearSelectedFolderUiOnly();
             }
+            SaveUserSettings();
+            UpdateStatusBarSummary();
             TriggerSearchAsync();
         }
 
         private void CmbLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbLanguage?.SelectedItem == null) return;
+            if (CmbLanguage?.SelectedItem == null || _isInitializing) return;
             string lang = (CmbLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString()?.ToLowerInvariant();
             if (string.IsNullOrEmpty(lang)) lang = "tr";
             ApplyLanguage(lang, triggerSearch: false);
-            UpdateDriveComboFirstItemText();
+            UpdateDriveComboLabels();
+            UpdateStatusBarSummary();
             UpdateStatusBarCountOnly();
-        }
-
-        private void UpdateDriveComboFirstItemText()
-        {
-            if (CmbDrives.Items.Count > 0 && CmbDrives.Items[0] is ComboBoxItem first)
-            {
-                first.Content = Loc.Get("AllDrives");
-            }
+            SaveUserSettings();
         }
 
         private void ApplyLanguage(string lang, bool triggerSearch)
@@ -204,6 +323,7 @@ namespace WizFileUltra
             Title = Loc.Get("Title");
             TxtSearchHint.Text = Loc.Get("SearchHint");
             BtnClearSearch.ToolTip = Loc.Get("ClearSearch");
+            if (BtnHistory != null) BtnHistory.ToolTip = Loc.Get("SearchHistoryTip");
             BtnScanToggle.Content = _isScanning ? Loc.Get("Stop") : Loc.Get("Rescan");
 
             LblLocation.Text = Loc.Get("Location");
@@ -225,9 +345,7 @@ namespace WizFileUltra
 
             if (!_isScanning)
             {
-                TxtStatus.Text = _engine.TotalFilesCount > 0
-                    ? $"{Loc.Get("Ready")} — {_engine.TotalFilesCount:N0} {Loc.Get("FilesCount")} ({Loc.Get("CachedHint")})"
-                    : Loc.Get("FirstScanHint");
+                UpdateStatusBarSummary();
             }
 
             if (triggerSearch)
@@ -238,15 +356,63 @@ namespace WizFileUltra
 
         private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (DgResults == null) return;
+            if (DgResults == null || _isInitializing) return;
             _debounceTimer.Stop();
             _debounceTimer.Start();
+            _historySaveTimer.Stop();
+            if (!string.IsNullOrWhiteSpace(TxtSearch.Text))
+            {
+                _historySaveTimer.Start();
+            }
         }
 
         private void BtnClearSearch_Click(object sender, RoutedEventArgs e)
         {
             TxtSearch.Clear();
             TxtSearch.Focus();
+            SaveUserSettings();
+        }
+
+        private void BtnHistory_Click(object sender, RoutedEventArgs e)
+        {
+            if (_settings?.SearchHistory == null || _settings.SearchHistory.Count == 0)
+                return;
+
+            var menu = new ContextMenu();
+            foreach (string query in _settings.SearchHistory)
+            {
+                string captured = query;
+                var item = new MenuItem
+                {
+                    Header = new TextBlock { Text = $"🔍 {captured}" }
+                };
+                item.Click += (s, args) =>
+                {
+                    TxtSearch.Text = captured;
+                    TxtSearch.CaretIndex = captured.Length;
+                    TxtSearch.Focus();
+                    TriggerSearchAsync();
+                    SaveUserSettings();
+                };
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new Separator());
+            var clearItem = new MenuItem
+            {
+                Header = new TextBlock { Text = $"🗑 {Loc.Get("ClearHistory")}" }
+            };
+            clearItem.Click += (s, args) =>
+            {
+                _settings.SearchHistory.Clear();
+                UpdateHistoryButtonState();
+                SaveUserSettings();
+            };
+            menu.Items.Add(clearItem);
+
+            menu.PlacementTarget = BtnHistory;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.IsOpen = true;
         }
 
         private async void BtnScanToggle_Click(object sender, RoutedEventArgs e)
@@ -276,6 +442,8 @@ namespace WizFileUltra
                     _selectedFolderPath = fbd.SelectedPath;
                     TxtSelectedFolder.Text = _selectedFolderPath;
                     BorderSelectedFolder.Visibility = Visibility.Visible;
+                    SaveUserSettings();
+                    UpdateStatusBarSummary();
                     TriggerSearchAsync();
                 }
             }
@@ -284,6 +452,8 @@ namespace WizFileUltra
         private void BtnResetFolder_Click(object sender, RoutedEventArgs e)
         {
             ClearSelectedFolderUiOnly();
+            SaveUserSettings();
+            UpdateStatusBarSummary();
             TriggerSearchAsync();
         }
 
@@ -315,9 +485,25 @@ namespace WizFileUltra
 
             SetScanState(true);
 
-            // Yeniden tara denildiginde eski taranmis tum verileri ve onbellegi hemen sil
-            _engine.DeleteCache();
-            _engine.Clear();
+            bool isFolderScan = !string.IsNullOrEmpty(_selectedFolderPath) && Directory.Exists(_selectedFolderPath);
+            string selectedDriveTag = (CmbDrives.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+            bool replaceAll = !isFolderScan && string.IsNullOrEmpty(selectedDriveTag);
+
+            // Yalnizca yeniden taranan hedefin (or. C:\, D:\ veya secilen klasor) eski verilerini temizle; diger suruculeri koru
+            if (isFolderScan)
+            {
+                _engine.RemoveFolderEntries(_selectedFolderPath);
+            }
+            else if (replaceAll)
+            {
+                _engine.Clear();
+            }
+            else
+            {
+                _engine.RemoveDriveEntries(selectedDriveTag);
+            }
+
+            UpdateDriveComboLabels();
             _currentResults = new List<FileRecord>();
             DgResults.ItemsSource = null;
             UpdateStatusBarCountOnly();
@@ -348,18 +534,19 @@ namespace WizFileUltra
 
             try
             {
-                if (!string.IsNullOrEmpty(_selectedFolderPath) && Directory.Exists(_selectedFolderPath))
+                if (isFolderScan)
                 {
                     await _engine.IndexFolderAsync(_selectedFolderPath, statusProg, countProg, onPartialAvailable, ct);
                 }
                 else
                 {
                     var drives = GetDrivesToScan();
-                    await _engine.IndexDrivesAsync(drives, statusProg, countProg, onPartialAvailable, ct);
+                    await _engine.IndexDrivesAsync(drives, replaceAll, statusProg, countProg, onPartialAvailable, ct);
                 }
 
                 if (!_isClosing)
                 {
+                    UpdateDriveComboLabels();
                     SaveUserSettings();
                     string prefix = ct.IsCancellationRequested ? Loc.Get("ScanStopped") : Loc.Get("Ready");
                     TxtStatus.Text = $"{prefix} — {_engine.TotalFilesCount:N0} {Loc.Get("FilesCount")}";
@@ -373,7 +560,12 @@ namespace WizFileUltra
             }
             finally
             {
-                if (!_isClosing) SetScanState(false);
+                if (!_isClosing)
+                {
+                    SetScanState(false);
+                    UpdateDriveComboLabels();
+                    UpdateStatusBarSummary(ct.IsCancellationRequested ? Loc.Get("ScanStopped") : null);
+                }
             }
         }
 
@@ -542,6 +734,7 @@ namespace WizFileUltra
             if (!(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
                 return;
 
+            RecordCurrentSearchToHistory(saveNow: true);
             try
             {
                 if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))
@@ -564,6 +757,7 @@ namespace WizFileUltra
             if (!(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
                 return;
 
+            RecordCurrentSearchToHistory(saveNow: true);
             try
             {
                 if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))

@@ -40,7 +40,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "dosya",
                 ["ShowingCount"] = "Gösterilen",
                 ["TotalFiles"] = "Toplam",
-                ["FileMissing"] = "Dosya diskte artık bulunamıyor."
+                ["FileMissing"] = "Dosya diskte artık bulunamıyor.",
+                ["DriveNotScannedHint"] = "henüz taranmadı — yalnızca bu konumu taramak için '🔄 Yeniden Tara'ya tıklayın",
+                ["SavedLabel"] = "kayıtlı",
+                ["SearchHistoryTip"] = "Eski Aramalar",
+                ["ClearHistory"] = "Arama Geçmişini Temizle"
             },
             ["en"] = new Dictionary<string, string>
             {
@@ -73,7 +77,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "files",
                 ["ShowingCount"] = "Showing",
                 ["TotalFiles"] = "Total",
-                ["FileMissing"] = "File no longer exists on disk."
+                ["FileMissing"] = "File no longer exists on disk.",
+                ["DriveNotScannedHint"] = "not scanned yet — click '🔄 Rescan' to scan only this location",
+                ["SavedLabel"] = "saved",
+                ["SearchHistoryTip"] = "Recent Searches",
+                ["ClearHistory"] = "Clear Search History"
             },
             ["de"] = new Dictionary<string, string>
             {
@@ -106,7 +114,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "Dateien",
                 ["ShowingCount"] = "Angezeigt",
                 ["TotalFiles"] = "Gesamt",
-                ["FileMissing"] = "Datei existiert nicht mehr."
+                ["FileMissing"] = "Datei existiert nicht mehr.",
+                ["DriveNotScannedHint"] = "noch nicht gescannt — für diesen Ort auf '🔄 Neu scannen' klicken",
+                ["SavedLabel"] = "gespeichert",
+                ["SearchHistoryTip"] = "Letzte Suchen",
+                ["ClearHistory"] = "Suchverlauf löschen"
             },
             ["fr"] = new Dictionary<string, string>
             {
@@ -139,7 +151,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "fichiers",
                 ["ShowingCount"] = "Affichés",
                 ["TotalFiles"] = "Total",
-                ["FileMissing"] = "Le fichier n'existe plus sur le disque."
+                ["FileMissing"] = "Le fichier n'existe plus sur le disque.",
+                ["DriveNotScannedHint"] = "pas encore analysé — cliquez sur '🔄 Réanalyser' pour cet emplacement",
+                ["SavedLabel"] = "enregistrés",
+                ["SearchHistoryTip"] = "Recherches récentes",
+                ["ClearHistory"] = "Effacer l'historique"
             },
             ["es"] = new Dictionary<string, string>
             {
@@ -172,7 +188,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "archivos",
                 ["ShowingCount"] = "Mostrando",
                 ["TotalFiles"] = "Total",
-                ["FileMissing"] = "El archivo ya no existe en el disco."
+                ["FileMissing"] = "El archivo ya no existe en el disco.",
+                ["DriveNotScannedHint"] = "aún no escaneado — haz clic en '🔄 Volver a escanear' para esta ubicación",
+                ["SavedLabel"] = "guardados",
+                ["SearchHistoryTip"] = "Búsquedas recientes",
+                ["ClearHistory"] = "Borrar historial"
             },
             ["ru"] = new Dictionary<string, string>
             {
@@ -205,7 +225,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "файлов",
                 ["ShowingCount"] = "Показано",
                 ["TotalFiles"] = "Всего",
-                ["FileMissing"] = "Файл больше не существует на диске."
+                ["FileMissing"] = "Файл больше не существует на диске.",
+                ["DriveNotScannedHint"] = "еще не просканировано — нажмите '🔄 Сканировать заново' для этой области",
+                ["SavedLabel"] = "сохранено",
+                ["SearchHistoryTip"] = "История поиска",
+                ["ClearHistory"] = "Очистить историю"
             },
             ["zh"] = new Dictionary<string, string>
             {
@@ -238,7 +262,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "个文件",
                 ["ShowingCount"] = "显示",
                 ["TotalFiles"] = "总计",
-                ["FileMissing"] = "磁盘上已找不到该文件。"
+                ["FileMissing"] = "磁盘上已找不到该文件。",
+                ["DriveNotScannedHint"] = "尚未扫描 — 点击 '🔄 重新扫描' 仅扫描此位置",
+                ["SavedLabel"] = "已保存",
+                ["SearchHistoryTip"] = "历史搜索",
+                ["ClearHistory"] = "清除搜索历史"
             },
             ["ja"] = new Dictionary<string, string>
             {
@@ -271,7 +299,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "件",
                 ["ShowingCount"] = "表示",
                 ["TotalFiles"] = "合計",
-                ["FileMissing"] = "ファイルはディスク上に存在しません。"
+                ["FileMissing"] = "ファイルはディスク上に存在しません。",
+                ["DriveNotScannedHint"] = "未スキャン — この場所のみスキャンするには '🔄 再スキャン' をクリック",
+                ["SavedLabel"] = "保存済み",
+                ["SearchHistoryTip"] = "検索履歴",
+                ["ClearHistory"] = "履歴を消去"
             },
             ["ar"] = new Dictionary<string, string>
             {
@@ -304,7 +336,11 @@ namespace WizFileUltra
                 ["FilesCount"] = "ملف",
                 ["ShowingCount"] = "المعروض",
                 ["TotalFiles"] = "الإجمالي",
-                ["FileMissing"] = "لم يعد الملف موجودًا على القرص."
+                ["FileMissing"] = "لم يعد الملف موجودًا على القرص.",
+                ["DriveNotScannedHint"] = "لم يتم فحصه بعد — انقر على '🔄 إعادة الفحص' لفحص هذا الموقع فقط",
+                ["SavedLabel"] = "محفوظ",
+                ["SearchHistoryTip"] = "عمليات البحث السابقة",
+                ["ClearHistory"] = "مسح سجل البحث"
             }
         };
 

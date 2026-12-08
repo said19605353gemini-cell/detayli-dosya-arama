@@ -7,7 +7,7 @@ Son kullanıcılar için sade, hızlı ve kullanımı kolay Windows dosya arama 
 ## 🌟 Özellikler
 
 - **🔍 Dosya ve Klasör Arama:** Karmaşık geliştirici araçları ve gereksiz menüler olmadan dosya veya klasör adıyla anında arama yapın (`turbodm` yazdığınızda eşleşen klasörleri, dosyaları ve o klasörlerin içindeki tüm alt dosya/klasörleri tek listede gösterir).
-- **💾 En Son Tarama ve Ayarlar Korunur:** Program açıldığında siz **`🔄 Yeniden Tara`** butonuna basmadığınız sürece diski baştan taramaz; en son taradığınız dosya listesi, arama metni ve seçimleriniz anında hazır yüklenir.
+- **💾 Sürücü Bazlı Kalıcı Önbellek & Eski Aramalar:** `C:\`, `D:\` veya seçili klasörleri ayrı ayrı taradığınızda diğer taranan sürücülerin kayıtları silinmez; tümü diske kalıcı kaydedilir ve programı kapatıp açsanız bile yeniden tarama yapmadan anında aranır. Ayrıca `🕒` butonuyla eski aramalarınıza tek tıkla dönebilirsiniz.
 - **🚫 Uzantı Kısıtlaması Yok:** Varsayılan olarak `.exe`, `.pdf`, `.docx`, `.zip`, `.jpg`, `.mp4` dahil bilgisayarınızdaki tüm dosya türleri kısıtlama olmadan aranır. İsterseniz isteğe bağlı uzantı kutusuyla belirli uzantılara odaklanabilirsiniz.
 - **📍 Konum & Klasör Seçimi:** Tüm bilgisayarda, seçtiğiniz sürücüde (`C:\`, `D:\`) veya belirlediğiniz tek bir klasörde arama yapabilirsiniz.
 - **🪟 Doğrudan Windows Sağ Tık Menüsü:** Bir dosyaya sağ tıkladığınızda en üstte **`📂 İçeren Klasörü Aç`** ve kopyalama seçenekleriyle birlikte doğrudan yerel Windows bağlam menüsü (*Aç, Birlikte Aç, Notepad++, Özellikler vb.*) açılır.

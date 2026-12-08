@@ -91,6 +91,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Text="🔍" FontSize="15" VerticalAlignment="Center" Margin="10,0,6,0" Foreground="#64748B"/>
@@ -115,7 +116,7 @@
                                 </TextBlock>
                             </Grid>
 
-                            <Button x:Name="BtnClearSearch" Grid.Column="2" Content="✕" Width="28" Height="28" Margin="0,0,4,0"
+                            <Button x:Name="BtnClearSearch" Grid.Column="2" Content="✕" Width="28" Height="28" Margin="0,0,2,0"
                                     Background="Transparent" BorderThickness="0" Foreground="#64748B" FontWeight="Bold" Cursor="Hand"
                                     Click="BtnClearSearch_Click" ToolTip="Aramayı Temizle">
                                 <Button.Style>
@@ -129,6 +130,10 @@
                                     </Style>
                                 </Button.Style>
                             </Button>
+
+                            <Button x:Name="BtnHistory" Grid.Column="3" Content="🕒" Width="28" Height="28" Margin="0,0,6,0"
+                                    Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="13.5" Cursor="Hand"
+                                    Visibility="Collapsed" Click="BtnHistory_Click" ToolTip="Eski Aramalar"/>
                         </Grid>
                     </Border>
 
