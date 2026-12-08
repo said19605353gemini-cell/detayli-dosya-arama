@@ -7,10 +7,12 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build:
-    name: Build & Release WizFile Ultra
+    name: Build, Sign & Release WizFile Ultra
     runs-on: windows-latest
 
     steps:
@@ -25,30 +27,118 @@ jobs:
     - name: Build Application (Release)
       run: dotnet build WizFileUltra.csproj -c Release
 
-    - name: Package Release ZIP
+    - name: Sign Executable (Authenticode + Timestamp)
+      shell: pwsh
+      env:
+        CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+        CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+      run: |
+        $exePath = "bin/Release/net48/WizFileUltra.exe"
+        $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+          Sort-Object FullName -Descending |
+          Select-Object -First 1 -ExpandProperty FullName
+
+        if (-not $signtool) {
+          throw "Windows SDK signtool.exe not found on runner."
+        }
+        Write-Host "Using signtool: $signtool"
+
+        $cert = $null
+        try {
+          if (-not [string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64)) {
+            $pfxBytes = [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64)
+            $pfxPath = "temp_codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+            $securePwd = ConvertTo-SecureString -String ($env:CODESIGN_PASSWORD ?? "") -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePwd
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            Write-Host "Using repository PFX certificate: $($cert.Subject)"
+          }
+          else {
+            $cert = New-SelfSignedCertificate `
+              -Type CodeSigningCert `
+              -Subject "CN=WizFile Ultra Open Source (said19605353gemini-cell)" `
+              -KeyAlgorithm RSA `
+              -KeyLength 2048 `
+              -HashAlgorithm SHA256 `
+              -NotAfter (Get-Date).AddYears(3) `
+              -CertStoreLocation Cert:\CurrentUser\My
+            Write-Host "Generated GitHub CI CodeSigning certificate: $($cert.Subject)"
+          }
+
+          Export-Certificate -Cert $cert -FilePath "WizFileUltra-CodeSigning.cer" -Type CERT | Out-Null
+
+          $signed = $false
+          foreach ($tsUrl in @("http://timestamp.digicert.com", "http://timestamp.sectigo.com")) {
+            & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /tr $tsUrl /td SHA256 /d "WizFile Ultra" /du "https://github.com/said19605353gemini-cell/detayli-dosya-arama" $exePath
+            if ($LASTEXITCODE -eq 0) {
+              $signed = $true
+              break
+            }
+            Write-Warning "Timestamp server $tsUrl failed, trying fallback..."
+          }
+
+          if (-not $signed) {
+            throw "signtool.exe failed to sign $exePath"
+          }
+
+          $sigInfo = Get-AuthenticodeSignature $exePath
+          Write-Host "Authenticode Signer: $($sigInfo.SignerCertificate.Subject)"
+          Write-Host "Timestamp Authority: $($sigInfo.TimeStamperCertificate.Subject)"
+          if (-not $sigInfo.SignerCertificate) {
+            throw "Signature verification failed: missing SignerCertificate."
+          }
+        }
+        finally {
+          if ($cert -and (Test-Path "Cert:\CurrentUser\My\$($cert.Thumbprint)")) {
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+          }
+        }
+
+    - name: Package Release ZIP & SHA-256 Checksums
       shell: pwsh
       run: |
         $outDir = Get-ChildItem -Path "bin/Release" -Directory | Select-Object -First 1 -ExpandProperty FullName
         Write-Host "Output Directory: $outDir"
-        New-Item -ItemType Directory -Path "dist" -Force
+        New-Item -ItemType Directory -Path "dist" -Force | Out-Null
         Copy-Item "$outDir/*" -Destination "dist" -Recurse
+        Copy-Item "WizFileUltra-CodeSigning.cer" -Destination "dist" -Force
         Compress-Archive -Path "dist/*" -DestinationPath "WizFileUltra-v1.0.0.zip" -Force
+
+        $hashes = @(
+          (Get-FileHash "bin/Release/net48/WizFileUltra.exe" -Algorithm SHA256),
+          (Get-FileHash "WizFileUltra-v1.0.0.zip" -Algorithm SHA256),
+          (Get-FileHash "WizFileUltra-CodeSigning.cer" -Algorithm SHA256)
+        ) | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" }
+        $hashes | Set-Content -Path "SHA256SUMS.txt" -Encoding UTF8
+        Get-Content "SHA256SUMS.txt"
+
+    - name: Generate GitHub Build Provenance Attestation (Free Sigstore Signing)
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: |
+          bin/Release/net48/WizFileUltra.exe
+          WizFileUltra-v1.0.0.zip
+          WizFileUltra-CodeSigning.cer
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4
       with:
         name: WizFileUltra-Release
-        path: bin/Release/net48/WizFileUltra.exe
+        path: |
+          bin/Release/net48/WizFileUltra.exe
+          WizFileUltra-CodeSigning.cer
+          SHA256SUMS.txt
 
     - name: Create or Update GitHub Release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: v1.0.0
-        name: "WizFile Ultra v1.0.0 - Hızlı & Sade Dosya Arama"
+        name: "WizFile Ultra v1.0.0 - Hızlı & Sade Dosya Arama (İmzalı Sürüm)"
         body: |
           🚀 **WizFile Ultra v1.0.0 Yayınlandı!**
           
-          Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya arama aracı.
+          Son kullanıcılar için sade, karmaşadan arındırılmış ve ultra hızlı Windows dosya & klasör arama aracı.
           
           ### 🌟 Öne Çıkan Özellikler:
           - 🔍 **Dosya & Klasör Arama**: Yazdığınız anda eşleşen klasörleri (`<DIR>`), dosyaları ve bu klasörlerin içindeki tüm öğeleri (örn. `turbodm` yazdığınızda ilgili klasörler + içindeki tüm dosyalar) milisaniyeler içinde listeler.
@@ -58,11 +148,19 @@ jobs:
           - 🪟 **Yerel Windows Sağ Tık Menüsü + İçeren Klasörü Aç**: Sağ tıklayınca en üstte **`📂 İçeren Klasörü Aç`**, kopyalama kısayolları ve doğrudan Windows menüsü (Birlikte Aç, Notepad++, Özellikler vb.) açılır.
           - 🌐 **9 Uluslararası Dil Desteği**: TR, EN, DE, FR, ES, RU, ZH, JA, AR.
           
+          ### 🔐 Ücretsiz GitHub İmzalama & Doğrulama:
+          - 🔏 **Authenticode PE İmzası + DigiCert Zaman Damgası**: `WizFileUltra.exe` SHA-256 kod imzası ve RFC 3161 zaman damgasıyla imzalanmıştır (public sertifika: `WizFileUltra-CodeSigning.cer`).
+          - 🛡️ **GitHub Build Provenance (Sigstore)**: Dosyaların doğrudan bu açık kaynaklı depodan üretildiği kriptografik olarak onaylıdır:
+            `gh attestation verify WizFileUltra.exe --owner said19605353gemini-cell`
+          - #️⃣ **SHA-256 Doğrulama**: Tüm yayın dosyalarının özet değerleri `SHA256SUMS.txt` dosyasında yer alır.
+          
           ### 📥 İndir:
           - Doğrudan **`WizFileUltra.exe`** veya **`WizFileUltra-v1.0.0.zip`** dosyasını aşağıdaki Assets bölümünden indirebilirsiniz.
         files: |
           bin/Release/net48/WizFileUltra.exe
           WizFileUltra-v1.0.0.zip
+          WizFileUltra-CodeSigning.cer
+          SHA256SUMS.txt
         draft: false
         prerelease: false
       env:

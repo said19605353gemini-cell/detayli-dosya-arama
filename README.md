@@ -22,6 +22,15 @@ Son kullanıcılar için sade, hızlı ve kullanımı kolay Windows dosya arama 
 
 ---
 
+## 🔐 İmza ve Doğrulama (Ücretsiz GitHub Güvenlik Katmanı)
+- **GitHub Build Provenance (Sigstore Keyless İmza):** Tüm yayın dosyaları `.github/workflows/build.yml` içinde `actions/attest-build-provenance` ile kriptografik olarak imzalanır. Dosyanın doğrudan bu depodan üretildiğini doğrulamak için:
+  ```bash
+  gh attestation verify WizFileUltra.exe --owner said19605353gemini-cell
+  ```
+- **Windows Authenticode PE İmzası & Zaman Damgası:** Release içindeki `WizFileUltra.exe`, SHA-256 Authenticode imzası ve RFC 3161 DigiCert zaman damgasıyla imzalanır; ortak sertifika `WizFileUltra-CodeSigning.cer` ve özet listesi `SHA256SUMS.txt` Release eklerinde sunulur. *(Not: Tüm kullanıcılarda Windows SmartScreen uyarısını tamamen kaldırmak için ücretsiz açık kaynaklı [SignPath Foundation](https://signpath.org/open-source) veya özel bir CA sertifikası `CODESIGN_PFX_BASE64` secret'ı olarak bağlanabilir.)*
+
+---
+
 ## 🛠️ Yerel Derleme
 ```bash
 git clone https://github.com/said19605353gemini-cell/detayli-dosya-arama.git
