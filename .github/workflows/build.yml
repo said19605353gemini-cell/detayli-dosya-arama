@@ -195,13 +195,14 @@ jobs:
           - 🌐 **9 Uluslararası Dil Desteği**: TR, EN, DE, FR, ES, RU, ZH, JA, AR.
           
           ### 🔐 Ücretsiz GitHub İmzalama & Doğrulama:
-          - 🔏 **Windows Authenticode PE İmzası + Zaman Damgası**: `WizFileUltra.exe` SHA-256 kod imzası ve RFC 3161 zaman damgasıyla imzalanmıştır (ortak sertifika: `WizFileUltra-CodeSigning.cer`). SignPath Foundation secret'ları bağlandığında otomatik olarak SignPath güvenilir sertifikasıyla imzalanır.
+          - 🔏 **Windows Authenticode PE İmzası + Zaman Damgası**: `WizFileUltra.exe` SHA-256 kod imzası ve RFC 3161 zaman damgasıyla imzalanmıştır (ortak sertifika: `WizFileUltra-CodeSigning.cer`). SignPath Foundation secret'ları bağlandığında otomatik olarak SignPath Foundation güvenilir sertifikasıyla imzalanır (*Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)*).
           - 🛡️ **GitHub Build Provenance (Sigstore)**: Dosyaların doğrudan bu açık kaynaklı depodan üretildiği kriptografik olarak onaylıdır:
             `gh attestation verify WizFileUltra.exe --owner said19605353gemini-cell`
           - #️⃣ **SHA-256 Doğrulama**: Tüm yayın dosyalarının özet değerleri `SHA256SUMS.txt` dosyasında yer alır.
           
           ### 📥 İndir:
           - Doğrudan **`WizFileUltra.exe`** veya **`WizFileUltra-v1.0.0.zip`** dosyasını aşağıdaki Assets bölümünden indirebilirsiniz.
+          - Açık kaynak kod imzalama hattı [SignPath Foundation](https://signpath.org) / [SignPath.io](https://signpath.io) ile entegredir.
         files: |
           bin/Release/net48/WizFileUltra.exe
           WizFileUltra-v1.0.0.zip
