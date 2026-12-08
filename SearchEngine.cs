@@ -52,6 +52,20 @@ namespace WizFileUltra
             }
         }
 
+        public void DeleteCache()
+        {
+            try
+            {
+                if (File.Exists(CacheFilePath)) File.Delete(CacheFilePath);
+                string tempPath = CacheFilePath + ".tmp";
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("DeleteCache failed", ex);
+            }
+        }
+
         public Task<bool> LoadFromCacheAsync()
         {
             return Task.Run(() => LoadFromCache());

@@ -300,6 +300,7 @@ namespace WizFileUltra
             BtnScanToggle.Content = scanning ? Loc.Get("Stop") : Loc.Get("Rescan");
             BtnScanToggle.Style = (Style)FindResource(scanning ? "DangerBtn" : "PrimaryBtn");
             BtnChooseFolder.IsEnabled = !scanning;
+            BtnResetFolder.IsEnabled = !scanning;
             CmbDrives.IsEnabled = !scanning;
             PbStatus.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -307,12 +308,19 @@ namespace WizFileUltra
         private async Task StartScanAsync()
         {
             _scanCts?.Cancel();
+            _searchCts?.Cancel();
+            _metaCts?.Cancel();
             _scanCts = new CancellationTokenSource();
             CancellationToken ct = _scanCts.Token;
 
             SetScanState(true);
+
+            // Yeniden tara denildiginde eski taranmis tum verileri ve onbellegi hemen sil
+            _engine.DeleteCache();
+            _engine.Clear();
             _currentResults = new List<FileRecord>();
             DgResults.ItemsSource = null;
+            UpdateStatusBarCountOnly();
 
             var statusProg = new Progress<string>(s =>
             {
