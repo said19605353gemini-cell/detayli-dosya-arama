@@ -442,7 +442,11 @@ namespace WizFileUltra
 
         private void DgResults_ContextMenuOpening(object sender, ContextMenuEventArgs e)
         {
-            if (!_rightClickedOnRow || !(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
+            bool triggeredByKeyboard = e.CursorLeft < 0 && e.CursorTop < 0;
+            bool allowRowMenu = triggeredByKeyboard || _rightClickedOnRow;
+            _rightClickedOnRow = false;
+
+            if (!allowRowMenu || !(DgResults.SelectedItem is FileRecord item) || string.IsNullOrEmpty(item.FullPath))
             {
                 e.Handled = true;
                 return;
@@ -456,7 +460,17 @@ namespace WizFileUltra
 
             var interop = new WindowInteropHelper(this);
             var mousePos = System.Windows.Forms.Cursor.Position;
-            if (ShellContextMenuHelper.ShowShellContextMenu(item.FullPath, mousePos.X, mousePos.Y, interop.Handle))
+            var customActions = new ShellContextMenuHelper.CustomMenuActions
+            {
+                OpenFolderLabel = Loc.Get("MenuOpenFolder"),
+                CopyPathLabel = Loc.Get("MenuCopyPath"),
+                CopyDirLabel = Loc.Get("MenuCopyDir"),
+                OnOpenFolder = OpenSelectedFolder,
+                OnCopyPath = CopySelectedPath,
+                OnCopyDir = CopySelectedDirectory
+            };
+
+            if (ShellContextMenuHelper.ShowShellContextMenu(item.FullPath, mousePos.X, mousePos.Y, interop.Handle, customActions))
             {
                 e.Handled = true;
             }

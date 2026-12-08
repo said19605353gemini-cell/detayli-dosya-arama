@@ -223,7 +223,7 @@
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem x:Name="MenuOpen" Header="▶ Aç" Click="MenuOpen_Click"/>
-                    <MenuItem x:Name="MenuOpenFolder" Header="📂 Dosya Konumunu Aç" Click="MenuOpenFolder_Click"/>
+                    <MenuItem x:Name="MenuOpenFolder" Header="📂 İçeren Klasörü Aç" Click="MenuOpenFolder_Click"/>
                     <Separator/>
                     <MenuItem x:Name="MenuCopyPath" Header="📋 Dosya Yolunu Kopyala (Ctrl+C)" Click="MenuCopyPath_Click"/>
                     <MenuItem x:Name="MenuCopyDir" Header="📋 Klasör Yolunu Kopyala" Click="MenuCopyDir_Click"/>
